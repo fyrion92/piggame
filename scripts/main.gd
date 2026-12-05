@@ -78,13 +78,20 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(1.0, 0.92, 0.80)
+	env.ambient_light_color = Color(0.96, 0.93, 0.9)
 	env.ambient_light_energy = 0.5
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.12
 	env.glow_hdr_threshold = 0.95
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 1.08
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.95, 0.88, 0.78)
+	env.fog_density = 0.0035
+	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -127,8 +134,12 @@ const WOOD_DARK := Color("5e3819")
 var _flat_mats: Dictionary = {}
 
 
-func _flat_mat(c: Color) -> StandardMaterial3D:
+func _flat_mat(c: Color) -> Material:
 	var key := c.to_html()
+	if c == WOOD or c == WOOD_DARK or c == Color("a8662f"):
+		return Style.wood(c)
+	if c == WALL_COLOR:
+		return Style.plaster(c)
 	if not _flat_mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = c
@@ -287,30 +298,223 @@ func _build_room() -> void:
 	_build_wall(Vector3(-ROOM_X, 0, cz), PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
 	_build_wall(Vector3(ROOM_X, 0, cz), -PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
 
-	# Holzdecke mit Balken; sie wirft Schatten, damit die Sonne nur durch die Fenster kommt
-	_box(Vector3(0, ROOM_H + 0.15, cz), Vector3(ROOM_X * 2 + 0.4, 0.3, depth + 0.4), Color("b88a50"), false)
+	_build_ceiling()
+	_build_lamps()
+	_build_props()
+
+	_build_outside()
+	_build_fireflies()
+
+
+## Holzdecke mit Oberlichtern (Glas + Sprossen): die Sonne fällt in Strahlen mit Schattenmuster herein.
+func _build_ceiling() -> void:
+	var cz := (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0
+	var y := ROOM_H + 0.15
+	var ceil_col := Color("b88a50")
+	var cols := [[-10.5, -7.5], [7.5, 10.5]] # x-Bereiche der Oberlichter
+	var sky_z := [[-23.0, -17.0], [-13.0, -7.0], [-3.0, 3.0], [8.0, 14.0]]
+	_ceiling_slab(-ROOM_X - 0.2, -10.5, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
+	_ceiling_slab(-7.5, 7.5, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
+	_ceiling_slab(10.5, ROOM_X + 0.2, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.8, 0.92, 1.0, 0.18)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	for c in cols:
+		var z := ROOM_Z_BACK - 0.2
+		for sz in sky_z:
+			_ceiling_slab(c[0], c[1], z, sz[0], y, ceil_col)
+			z = sz[1]
+			# Glas
+			var g := MeshInstance3D.new()
+			var gm := BoxMesh.new()
+			gm.size = Vector3(c[1] - c[0], 0.04, sz[1] - sz[0])
+			g.mesh = gm
+			g.material_override = glass
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			g.position = Vector3((c[0] + c[1]) / 2.0, y, (sz[0] + sz[1]) / 2.0)
+			add_child(g)
+			# Sprossenkreuz (wirft das Schattenmuster)
+			_box(Vector3((c[0] + c[1]) / 2.0, y - 0.05, (sz[0] + sz[1]) / 2.0), Vector3(0.14, 0.14, sz[1] - sz[0]), WOOD, false)
+			_box(Vector3((c[0] + c[1]) / 2.0, y - 0.05, (sz[0] + sz[1]) / 2.0), Vector3(c[1] - c[0], 0.14, 0.14), WOOD, false)
+		_ceiling_slab(c[0], c[1], z, ROOM_Z_FRONT + 0.2, y, ceil_col)
+	# Deckenbalken
 	for i in 7:
 		_box(Vector3(0, ROOM_H - 0.2, ROOM_Z_BACK + 3.0 + i * 6.5), Vector3(ROOM_X * 2, 0.4, 0.4), WOOD, false)
 
-	# Warme Hängelampen (nur leuchtende Körper)
+
+func _ceiling_slab(x0: float, x1: float, z0: float, z1: float, y: float, color: Color) -> void:
+	if x1 - x0 < 0.01 or z1 - z0 < 0.01:
+		return
+	_box(Vector3((x0 + x1) / 2.0, y, (z0 + z1) / 2.0), Vector3(x1 - x0, 0.3, z1 - z0), color, false)
+
+
+## Hängelampen mit Kabel und Schirm; einige davon strahlen wirklich (warmes Punktlicht).
+func _build_lamps() -> void:
 	var lamp := StandardMaterial3D.new()
 	lamp.albedo_color = Color("ffe9b0")
 	lamp.emission_enabled = true
 	lamp.emission = Color("ffd78a")
-	lamp.emission_energy_multiplier = 1.6
+	lamp.emission_energy_multiplier = 1.8
+	var shade := Style.wood(Color("5e3819"))
 	for ix in 5:
 		for iz in 5:
-			var l := MeshInstance3D.new()
-			var lm := BoxMesh.new()
-			lm.size = Vector3(0.5, 0.6, 0.5)
-			l.mesh = lm
-			l.material_override = lamp
-			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			l.position = Vector3((ix - 2) * 7.0, ROOM_H - 1.0, ROOM_Z_BACK + 6.0 + iz * 7.5)
-			add_child(l)
+			var pos := Vector3((ix - 2) * 7.0, ROOM_H - 1.6, ROOM_Z_BACK + 6.0 + iz * 7.5)
+			var cord := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.02
+			cm.bottom_radius = 0.02
+			cm.height = 1.6
+			cord.mesh = cm
+			cord.material_override = shade
+			cord.position = pos + Vector3(0, 0.9, 0)
+			cord.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(cord)
+			var sh := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.12
+			sm.bottom_radius = 0.45
+			sm.height = 0.35
+			sh.mesh = sm
+			sh.material_override = shade
+			sh.position = pos + Vector3(0, 0.12, 0)
+			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(sh)
+			var bulb := MeshInstance3D.new()
+			var bm := SphereMesh.new()
+			bm.radius = 0.2
+			bm.height = 0.4
+			bulb.mesh = bm
+			bulb.material_override = lamp
+			bulb.position = pos + Vector3(0, -0.08, 0)
+			bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(bulb)
+			if (ix + iz) % 2 == 0:
+				var o := OmniLight3D.new()
+				o.light_color = Color(1.0, 0.82, 0.55)
+				o.light_energy = 1.1
+				o.omni_range = 11.0
+				o.position = pos + Vector3(0, -0.4, 0)
+				add_child(o)
 
-	_build_outside()
-	_build_fireflies()
+
+## Einrichtung: Läufer im Gang, Bäume in Pflanzkübeln, Kisten und Fässer.
+func _build_props() -> void:
+	# Läufer im Gang zwischen den Regalreihen
+	var aisle_z := ROOM_Z_BACK + 3.9
+	_box(Vector3(0, 0.015, aisle_z), Vector3(30.0, 0.03, 3.0), Color("8c2f39"), false)
+	_box(Vector3(0, 0.02, aisle_z), Vector3(29.0, 0.03, 2.4), Color("a9414b"), false)
+	_box(Vector3(0, 0.025, aisle_z), Vector3(29.0, 0.03, 0.12), Color("e2b54a"), false)
+	# Rundläufer vor dem Gehege
+	var rug := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 4.2
+	rm.bottom_radius = 4.2
+	rm.height = 0.03
+	rug.mesh = rm
+	rug.material_override = _flat_mat(Color("8c2f39"))
+	rug.position = ZONE_CENTER + Vector3(0, 0.015, 0)
+	add_child(rug)
+
+	_planter(Vector3(-11.0, 0.0, 6.0), 1)
+	_planter(Vector3(11.0, 0.0, 6.0), 2)
+	_planter(Vector3(-11.0, 0.0, -9.0), 3)
+	_planter(Vector3(11.0, 0.0, -9.0), 4)
+
+	# Kisten und Fässer in den vorderen Ecken
+	for sx in [-1.0, 1.0]:
+		var base := Vector3(sx * 15.0, 0.0, 13.0)
+		_box(base + Vector3(0, 0.5, 0), Vector3(1.1, 1.0, 1.1), WOOD)
+		_box(base + Vector3(sx * -1.2, 0.5, 0.2), Vector3(1.0, 1.0, 1.0), WOOD_DARK)
+		_box(base + Vector3(sx * -0.3, 1.5, 0.0), Vector3(0.9, 1.0, 0.9), WOOD)
+		var barrel := StaticBody3D.new()
+		barrel.position = base + Vector3(sx * -2.4, 0.0, -0.2)
+		var bm := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.45
+		cm.bottom_radius = 0.45
+		cm.height = 1.1
+		bm.mesh = cm
+		bm.material_override = _flat_mat(WOOD)
+		bm.position.y = 0.55
+		barrel.add_child(bm)
+		for by in [0.25, 0.85]:
+			var band := MeshInstance3D.new()
+			var bc := CylinderMesh.new()
+			bc.top_radius = 0.47
+			bc.bottom_radius = 0.47
+			bc.height = 0.06
+			band.mesh = bc
+			band.material_override = _flat_mat(Color("3a3a40"))
+			band.position.y = by
+			barrel.add_child(band)
+		var bs := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.45
+		cyl.height = 1.1
+		bs.shape = cyl
+		bs.position.y = 0.55
+		barrel.add_child(bs)
+		add_child(barrel)
+
+
+## Herbstbaum in einem Beet mit Steinring und Felsen (wie im Vorbild-Bild).
+func _planter(pos: Vector3, seed_i: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 100 + seed_i
+	var root := StaticBody3D.new()
+	root.position = pos
+	add_child(root)
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 1.9
+	shape.height = 0.5
+	cs.shape = shape
+	cs.position.y = 0.25
+	root.add_child(cs)
+	var grass := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 1.8
+	gm.bottom_radius = 1.9
+	gm.height = 0.4
+	grass.mesh = gm
+	grass.material_override = _flat_mat(Color("6fa043"))
+	grass.position.y = 0.2
+	root.add_child(grass)
+	var stone := _flat_mat(Color("8d877c"))
+	for i in 12:
+		var a := TAU * i / 12.0
+		var rock := MeshInstance3D.new()
+		var rmesh := SphereMesh.new()
+		var r := rng.randf_range(0.28, 0.42)
+		rmesh.radius = r
+		rmesh.height = r * 1.3
+		rock.mesh = rmesh
+		rock.material_override = stone
+		rock.position = Vector3(cos(a) * 1.9, 0.18, sin(a) * 1.9)
+		rock.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
+		root.add_child(rock)
+	var h := rng.randf_range(3.2, 4.4)
+	var trunk := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.16
+	tm.bottom_radius = 0.28
+	tm.height = h
+	trunk.mesh = tm
+	trunk.material_override = _flat_mat(Color("e8dcc4")) # Birkenstamm
+	trunk.position.y = 0.4 + h / 2.0
+	root.add_child(trunk)
+	var leaf_cols := [Color("ff8a1f"), Color("ffb02e"), Color("e8561e"), Color("ffcf3a")]
+	for i in 6:
+		var lm := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		var r := rng.randf_range(1.0, 1.5)
+		sm.radius = r
+		sm.height = r * 1.6
+		lm.mesh = sm
+		lm.material_override = Style.toon(leaf_cols[rng.randi() % leaf_cols.size()])
+		lm.position = Vector3(rng.randf_range(-1.2, 1.2), 0.4 + h + rng.randf_range(-0.4, 1.2), rng.randf_range(-1.2, 1.2))
+		root.add_child(lm)
 
 
 ## Draußen: Wiese, Weg zur Tür und Herbstbäume (sichtbar durch die Fenster).
@@ -446,9 +650,7 @@ func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void
 	var bm := BoxMesh.new()
 	bm.size = size
 	m.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	m.material_override = mat
+	m.material_override = _flat_mat(color)
 	m.position = pos
 	parent.add_child(m)
 

@@ -25,10 +25,8 @@ func setup(t: int) -> void:
 	cs.shape = bs
 	add_child(cs)
 
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color("b0702f")
-	var back := StandardMaterial3D.new()
-	back.albedo_color = Color("7a4a22").lerp(col, 0.18)
+	var wood := Style.wood(Color("c07a38"))
+	var back := Style.wood(Color("7a4a22").lerp(col, 0.18))
 
 	# Rückwand, Boden, Decke, Seitenwände
 	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0 + 0.025), back)

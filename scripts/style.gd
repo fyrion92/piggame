@@ -1,0 +1,89 @@
+class_name Style
+extends RefCounted
+## Gemeinsame Materialien: Holz mit Maserung, Putz, Toon-Shader für Schweine.
+
+const TOON_SHADER := """
+shader_type spatial;
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform float rim_strength = 0.35;
+void fragment() {
+	ALBEDO = albedo.rgb;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.0;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	EMISSION = albedo.rgb * rim * rim_strength;
+}
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float band = smoothstep(0.0, 0.06, ndl) * 0.5 + smoothstep(0.45, 0.58, ndl) * 0.5;
+	DIFFUSE_LIGHT += LIGHT_COLOR * band * ATTENUATION * 0.5;
+}
+"""
+
+static var _cache: Dictionary = {}
+static var _toon_shader: Shader
+static var _wood_tex: NoiseTexture2D
+static var _plaster_tex: NoiseTexture2D
+
+
+static func _noise(freq: float, lo: float, hi: float) -> NoiseTexture2D:
+	var n := FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = freq
+	n.fractal_octaves = 3
+	var g := Gradient.new()
+	g.set_color(0, Color(lo, lo, lo))
+	g.set_color(1, Color(hi, hi, hi))
+	var t := NoiseTexture2D.new()
+	t.width = 512
+	t.height = 512
+	t.seamless = true
+	t.noise = n
+	t.color_ramp = g
+	return t
+
+
+## Holz mit Maserung (Triplanar, damit die Körnung an jeder Box gleich groß ist).
+static func wood(color: Color) -> StandardMaterial3D:
+	var key := "wood%s" % color.to_html()
+	if not _cache.has(key):
+		if _wood_tex == null:
+			_wood_tex = _noise(0.02, 0.62, 1.0)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.albedo_texture = _wood_tex
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(0.5, 3.5, 0.5)
+		m.roughness = 0.7
+		_cache[key] = m
+	return _cache[key]
+
+
+## Leicht gesprenkelter Putz/Wandfarbe.
+static func plaster(color: Color) -> StandardMaterial3D:
+	var key := "plaster%s" % color.to_html()
+	if not _cache.has(key):
+		if _plaster_tex == null:
+			_plaster_tex = _noise(0.008, 0.84, 1.0)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.albedo_texture = _plaster_tex
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3(0.35, 0.35, 0.35)
+		m.roughness = 0.95
+		_cache[key] = m
+	return _cache[key]
+
+
+## Toon-Material (Stufen im Licht + Rand-Glanz) in der gegebenen Farbe.
+static func toon(color: Color) -> ShaderMaterial:
+	var key := "toon%s" % color.to_html()
+	if not _cache.has(key):
+		if _toon_shader == null:
+			_toon_shader = Shader.new()
+			_toon_shader.code = TOON_SHADER
+		var m := ShaderMaterial.new()
+		m.shader = _toon_shader
+		m.set_shader_parameter("albedo", color)
+		_cache[key] = m
+	return _cache[key]

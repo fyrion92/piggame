@@ -26,7 +26,6 @@ const TYPE_COUNT := 120
 const MODEL_PATH := "res://assets/quaternius_farm_animals/Pig.obj"
 const MODEL_SCALE := 0.085
 
-static var _mats: Dictionary = {}
 static var _model: Mesh
 static var _model_checked := false
 
@@ -52,14 +51,8 @@ static func type_name(t: int) -> String:
 	return "%s Schwein" % c if a == 0 else "%s Schwein · %s" % [c, ACC_NAMES[a]]
 
 
-static func _mat(c: Color, rough := 0.45) -> StandardMaterial3D:
-	var key := "%s_%s" % [c.to_html(), rough]
-	if not _mats.has(key):
-		var m := StandardMaterial3D.new()
-		m.albedo_color = c
-		m.roughness = rough
-		_mats[key] = m
-	return _mats[key]
+static func _mat(c: Color, _rough := 0.45) -> Material:
+	return Style.toon(c)
 
 
 static func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
