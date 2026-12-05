@@ -264,7 +264,7 @@ func _build_wall(pos: Vector3, rot_y: float, length: float, windows: Array, door
 		_wbox(root, x1 - 0.05, x1 + 0.095, 1.5, 3.9, WOOD, 0.221, 0.2, false)
 		_wbox(root, w - 0.05, w + 0.05, 1.48, 3.92, WOOD, 0.1, 0.1, false)
 		_wbox(root, x0 - 0.02, x1 + 0.02, 2.65, 2.75, WOOD, 0.1, 0.1, false)
-		_wbox(root, x0 - 0.3, x1 + 0.3, 1.38, 1.46, WOOD_DARK, 0.42, 0.5, false)
+		_wbox(root, x0 - 0.3, x1 + 0.3, 1.38, 1.46, WOOD_DARK, 0.42, 0.5, true)
 
 	for d in doors:
 		var dx: float = d.x
