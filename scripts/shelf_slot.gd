@@ -1,22 +1,27 @@
 class_name ShelfSlot
 extends StaticBody3D
 ## Ein Regalfach für genau eine Schweinesorte (Farbe + Zubehör).
+## Fächer sind vorbestückt; fehlende Schweine zeigt beim Anvisieren eine grüne Silhouette.
 
 signal completed(slot: ShelfSlot)
 
-const SIZE := Vector3(1.3, 1.0, 1.0)
+const SIZE := Vector3(1.4, 0.72, 1.3)
+const BOARD := Color("8e3429")
+const BACK := Color("5c1f1a")
+const PIG_SCALE := 0.8
+const COLS := 4
 
 var type_id := 0
 var capacity := 10
 var count := 0
 var label: Label3D
 var visuals: Array[Node3D] = []
+var ghost: Node3D
 
 
 func setup(t: int) -> void:
 	type_id = t
 	capacity = Pig.capacity_of(t)
-	var col: Color = Pig.COLORS[Pig.color_of(t)]
 
 	# Kollisionsbox (auch das, was der Blick-Strahl trifft)
 	var cs := CollisionShape3D.new()
@@ -25,41 +30,38 @@ func setup(t: int) -> void:
 	cs.shape = bs
 	add_child(cs)
 
-	var wood := Style.wood(Color("c07a38"))
-	var back := Style.wood(Color("7a4a22").lerp(col, 0.18))
+	var wood := Style.wood(BOARD)
+	var back := Style.wood(BACK.lerp(Pig.COLORS[Pig.color_of(t)], 0.12))
 
 	# Rückwand, Boden, Decke, Seitenwände
 	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0 + 0.025), back)
-	_part(Vector3(SIZE.x, 0.05, SIZE.z), Vector3(0, -SIZE.y / 2.0 + 0.025, 0), wood)
-	_part(Vector3(SIZE.x, 0.05, SIZE.z), Vector3(0, SIZE.y / 2.0 - 0.025, 0), wood)
-	_part(Vector3(0.05, SIZE.y, SIZE.z), Vector3(-SIZE.x / 2.0 + 0.025, 0, 0), wood)
-	_part(Vector3(0.05, SIZE.y, SIZE.z), Vector3(SIZE.x / 2.0 - 0.025, 0, 0), wood)
+	_part(Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, -SIZE.y / 2.0 + 0.03, 0), wood)
+	_part(Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, SIZE.y / 2.0 - 0.03, 0), wood)
+	_part(Vector3(0.06, SIZE.y, SIZE.z), Vector3(-SIZE.x / 2.0 + 0.03, 0, 0), wood)
+	_part(Vector3(0.06, SIZE.y, SIZE.z), Vector3(SIZE.x / 2.0 - 0.03, 0, 0), wood)
+	# Vordere Leiste (Kante des Fachbodens)
+	_part(Vector3(SIZE.x, 0.1, 0.05), Vector3(0, -SIZE.y / 2.0 + 0.05, SIZE.z / 2.0 - 0.025), wood)
 
-	# Vorschau: so sieht die Sorte aus, die hierher gehört
-	var preview := Pig.build_visual(t)
-	preview.scale = Vector3.ONE * 0.4
-	preview.rotation.y = PI
-	preview.position = Vector3(0, 0.3, -0.35)
-	add_child(preview)
-
-	# Grünes Preisschild an der Regalkante
-	var tag := MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(1.05, 0.15, 0.02)
-	tag.mesh = tm
-	var tmat := StandardMaterial3D.new()
-	tmat.albedo_color = Color("86d66e")
-	tag.material_override = tmat
-	tag.position = Vector3(0, -SIZE.y / 2.0 + 0.1, SIZE.z / 2.0 + 0.01)
+	# Gelbes, schräges Preisschild an der Kante
+	var tag := Node3D.new()
+	tag.position = Vector3(0, -SIZE.y / 2.0 + 0.05, SIZE.z / 2.0 + 0.03)
+	tag.rotation_degrees.x = -25.0
 	add_child(tag)
-
+	var plate := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(1.05, 0.13, 0.02)
+	plate.mesh = pm
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color("f2c53a")
+	plate.material_override = pmat
+	tag.add_child(plate)
 	label = Label3D.new()
-	label.font_size = 36
-	label.pixel_size = 0.0034
+	label.font_size = 30
+	label.pixel_size = 0.0031
 	label.outline_size = 0
-	label.modulate = Color("1f3a16")
-	label.position = Vector3(0, -SIZE.y / 2.0 + 0.1, SIZE.z / 2.0 + 0.025)
-	add_child(label)
+	label.modulate = Color("2a2008")
+	label.position = Vector3(0, 0, 0.016)
+	tag.add_child(label)
 	_update_label()
 
 
@@ -77,32 +79,100 @@ func is_full() -> bool:
 	return count >= capacity
 
 
+## Position des i-ten Schweins: vorne zuerst, hinten höher gestaffelt.
+func _pos_for(i: int) -> Vector3:
+	var col := i % COLS
+	var row := i / COLS
+	var x := (col - (COLS - 1) / 2.0) * (SIZE.x - 0.16) / COLS
+	return Vector3(x, -SIZE.y / 2.0 + 0.27 + row * 0.03, SIZE.z / 2.0 - 0.42 - row * 0.26)
+
+
+func _make_visual() -> Node3D:
+	var v := Pig.build_visual(type_id)
+	v.scale = Vector3.ONE * PIG_SCALE
+	v.rotation.y = PI # Schweine schauen zum Spieler
+	return v
+
+
+## Weit entfernte Schweine werden nicht mehr gezeichnet (spart Leistung).
+func _limit_range(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).visibility_range_end = 26.0
+	for c in n.get_children():
+		_limit_range(c)
+
+
+func _spawn_one() -> void:
+	var v := _make_visual()
+	v.position = _pos_for(count)
+	_limit_range(v)
+	add_child(v)
+	visuals.append(v)
+	count += 1
+
+
 ## Legt ein Schwein ins Fach. Gibt false zurück, wenn das Fach voll ist.
 func add_pig() -> bool:
 	if is_full():
 		return false
-	var v := Pig.build_visual(type_id)
-	v.scale = Vector3.ONE * 0.42
-	v.rotation.y = PI # Schweine schauen zum Spieler
-	var col := count % 4
-	var row := floori(count / 4.0)
-	v.position = Vector3(-0.45 + col * 0.3, -SIZE.y / 2.0 + 0.16, -0.34 + row * 0.34)
-	add_child(v)
-	visuals.append(v)
-	count += 1
+	_spawn_one()
 	_update_label()
+	_refresh_ghost()
 	if is_full():
 		completed.emit(self)
 	return true
 
 
-## Leert das Fach (nach einem abgeschlossenen Satz).
-func clear() -> void:
-	for v in visuals:
-		v.queue_free()
-	visuals.clear()
-	count = 0
+## Vorbestücken ohne Bonus-Signal.
+func stock(n: int) -> void:
+	for i in mini(n, capacity - count):
+		_spawn_one()
 	_update_label()
+	_refresh_ghost()
+
+
+## Entfernt Schweine (z. B. "verkauft").
+func remove_pigs(n: int) -> void:
+	for i in mini(n, count):
+		visuals.pop_back().queue_free()
+		count -= 1
+	_update_label()
+	_refresh_ghost()
+
+
+## Leert das Fach komplett.
+func clear() -> void:
+	remove_pigs(count)
+
+
+## Grüne Silhouette für den nächsten freien Platz, solange man das Fach anschaut.
+func set_highlight(on: bool) -> void:
+	if ghost != null:
+		ghost.queue_free()
+		ghost = null
+	_highlight = on
+	if on and not is_full():
+		ghost = _make_visual()
+		ghost.position = _pos_for(count)
+		_ghostify(ghost)
+		add_child(ghost)
+
+
+var _highlight := false
+
+
+func _refresh_ghost() -> void:
+	if _highlight:
+		set_highlight(true)
+
+
+func _ghostify(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		mi.material_override = Style.ghost()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		_ghostify(c)
 
 
 func _update_label() -> void:

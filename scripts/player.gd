@@ -18,6 +18,7 @@ var camera: Camera3D
 var ray: RayCast3D
 var pitch := 0.0
 var _last_hint := ""
+var _hl: ShelfSlot
 
 
 func _ready() -> void:
@@ -68,6 +69,13 @@ func _physics_process(delta: float) -> void:
 			h = "Ins Fach: %s  (%d/%d)" % [Pig.type_name(c.type_id), c.count, c.capacity]
 		elif c.has_meta("hint"):
 			h = c.get_meta("hint")
+	var target: ShelfSlot = ray.get_collider() as ShelfSlot if ray.is_colliding() else null
+	if target != _hl:
+		if _hl != null and is_instance_valid(_hl):
+			_hl.set_highlight(false)
+		_hl = target
+		if _hl != null:
+			_hl.set_highlight(true)
 	if h != _last_hint:
 		_last_hint = h
 		hint_changed.emit(h)

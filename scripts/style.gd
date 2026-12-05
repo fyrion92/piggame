@@ -87,3 +87,16 @@ static func toon(color: Color) -> ShaderMaterial:
 		m.set_shader_parameter("albedo", color)
 		_cache[key] = m
 	return _cache[key]
+
+
+## Grüne, leicht durchsichtige Silhouette (Platzhalter für das nächste Schwein).
+static func ghost() -> StandardMaterial3D:
+	if not _cache.has("ghost"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.6, 1.0, 0.2, 0.55)
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true # auch hinter anderen Schweinen sichtbar
+		m.render_priority = 5
+		_cache["ghost"] = m
+	return _cache["ghost"]

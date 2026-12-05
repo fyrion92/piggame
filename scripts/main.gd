@@ -6,7 +6,7 @@ const SPAWN_INTERVAL := 1.2
 const ZONE_CENTER := Vector3(0, 0, 6) # Mitte des Schweinegeheges
 const ACTIVE_TYPES := 6 # so viele Sorten sind gleichzeitig im Gehege
 const ROTATE_INTERVAL := 45.0
-const SHELF_PITCH := 5.9 # Abstand der Regaleinheiten
+const SHELF_PITCH := 6.4 # Abstand der Regaleinheiten
 const ROOM_X := 18.0
 const ROOM_Z_BACK := -26.0
 const ROOM_Z_FRONT := 16.0
@@ -50,6 +50,7 @@ func _ready() -> void:
 	_build_pause_menu()
 	_update_hud()
 
+	_stock_shelves()
 	while active_types.size() < ACTIVE_TYPES:
 		_add_active_type()
 	for i in 18:
@@ -130,13 +131,14 @@ const WALL_T := 0.4
 const WALL_COLOR := Color("9bba74")
 const WOOD := Color("8a5428")
 const WOOD_DARK := Color("5e3819")
+const SHELF_WOOD := Color("7a2d25")
 
 var _flat_mats: Dictionary = {}
 
 
 func _flat_mat(c: Color) -> Material:
 	var key := c.to_html()
-	if c == WOOD or c == WOOD_DARK or c == Color("a8662f"):
+	if c == WOOD or c == WOOD_DARK or c == SHELF_WOOD or c == Color("a8662f"):
 		return Style.wood(c)
 	if c == WALL_COLOR:
 		return Style.plaster(c)
@@ -607,7 +609,7 @@ func _build_shelf() -> void:
 		var row := u / 5
 		var col := u % 5
 		var unit := Node3D.new()
-		unit.position = Vector3((col - 2) * SHELF_PITCH, 0, ROOM_Z_BACK + 0.7 if row == 0 else ROOM_Z_BACK + 7.0)
+		unit.position = Vector3((col - 2) * SHELF_PITCH, 0, ROOM_Z_BACK + 0.85 if row == 0 else ROOM_Z_BACK + 7.0)
 		if row == 1:
 			unit.rotation.y = PI
 		add_child(unit)
@@ -621,19 +623,22 @@ func _build_shelf() -> void:
 				slot.setup(t)
 				slot.completed.connect(_on_slot_completed)
 				slots[t] = slot
-		# Holzpfosten und Querbalken
-		var wood := Color("8a5428")
-		for sx in [-2.75, 2.75]:
-			_part_in(unit, Vector3(0.3, 3.7, 0.55), Vector3(sx, 1.85, 0.0), wood)
-			_part_in(unit, Vector3(0.42, 0.18, 0.7), Vector3(sx, 3.1, 0.0), Color("6e4020"))
-		_part_in(unit, Vector3(5.8, 0.16, 1.1), Vector3(0, 3.08, 0.0), wood)
+		# Holzpfosten und Querbalken (dunkelrotes Holz wie die Fächer)
+		var top := 3.0 * ShelfSlot.SIZE.y
+		var pw := ShelfSlot.SIZE.x * 2.0 + 0.1
+		for sx in [-pw, pw]:
+			_part_in(unit, Vector3(0.3, top + 0.9, ShelfSlot.SIZE.z + 0.1), Vector3(sx, (top + 0.9) / 2.0, 0.0), SHELF_WOOD)
+			_part_in(unit, Vector3(0.42, 0.18, ShelfSlot.SIZE.z + 0.25), Vector3(sx, top + 0.12, 0.0), WOOD_DARK)
+		_part_in(unit, Vector3(pw * 2.0 + 0.3, 0.16, ShelfSlot.SIZE.z + 0.2), Vector3(0, top + 0.1, 0.0), SHELF_WOOD)
 		# Schild: Holzrahmen, cremefarbene Fläche, Schweine-Icon und Farbname
-		_part_in(unit, Vector3(4.6, 0.95, 0.12), Vector3(0, 3.7, 0.4), wood)
-		_part_in(unit, Vector3(4.4, 0.75, 0.14), Vector3(0, 3.7, 0.41), Color("f6ecd2"))
+		var sy := top + 0.75
+		var sz := ShelfSlot.SIZE.z / 2.0 + 0.08
+		_part_in(unit, Vector3(4.6, 0.95, 0.12), Vector3(0, sy, sz), SHELF_WOOD)
+		_part_in(unit, Vector3(4.4, 0.75, 0.14), Vector3(0, sy, sz + 0.01), Color("f6ecd2"))
 		var icon := Pig.build_visual(u * Pig.ACC_COUNT)
-		icon.scale = Vector3.ONE * 0.8
+		icon.scale = Vector3.ONE * 1.2
 		icon.rotation.y = PI
-		icon.position = Vector3(-1.5, 3.7, 0.62)
+		icon.position = Vector3(-1.5, sy - 0.05, sz + 0.25)
 		unit.add_child(icon)
 		var txt := Label3D.new()
 		txt.text = String(Pig.COLOR_NAMES[u])
@@ -641,7 +646,7 @@ func _build_shelf() -> void:
 		txt.pixel_size = 0.0055
 		txt.modulate = Color("3b2412")
 		txt.outline_size = 0
-		txt.position = Vector3(0.45, 3.7, 0.5)
+		txt.position = Vector3(0.45, sy, sz + 0.1)
 		unit.add_child(txt)
 
 
@@ -656,10 +661,19 @@ func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void
 
 
 func _add_active_type() -> void:
+	# nur Sorten, deren Fach noch nicht voll ist
 	var t := randi() % Pig.TYPE_COUNT
-	while active_types.has(t):
+	var tries := 0
+	while (active_types.has(t) or slots[t].is_full()) and tries < 200:
 		t = randi() % Pig.TYPE_COUNT
+		tries += 1
 	active_types.append(t)
+
+
+## Regale vorbestücken: jedes Fach zu etwa 35-80 % gefüllt.
+func _stock_shelves() -> void:
+	for slot in slots:
+		slot.stock(int(slot.capacity * randf_range(0.35, 0.8)))
 
 
 func _spawn_pig(height: float) -> void:
@@ -703,8 +717,8 @@ func _on_slot_completed(slot: ShelfSlot) -> void:
 	player.play(Sfx.cash())
 	toast("Fach komplett! Bonus +$%d" % bonus)
 	_update_hud()
-	await get_tree().create_timer(2.0).timeout
-	slot.clear()
+	await get_tree().create_timer(2.5).timeout
+	slot.remove_pigs(int(slot.capacity * randf_range(0.5, 0.75)))
 
 
 func _pig_value() -> int:
