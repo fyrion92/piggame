@@ -32,6 +32,7 @@ static func _tone(f0: float, f1: float, length: float, vol: float, square: bool)
 
 ## Quietschen: steigende Tonhöhe, pro Farbe etwas anders.
 static func squeak(color_idx: int) -> AudioStreamWAV:
+	color_idx = color_idx % 12
 	var key := "squeak%d" % color_idx
 	if not _cache.has(key):
 		var base := 800.0 + color_idx * 140.0

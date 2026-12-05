@@ -24,6 +24,26 @@ void light() {
 }
 """
 
+const TOON_VC_SHADER := """
+shader_type spatial;
+uniform float rim_strength = 0.35;
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.0;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	EMISSION = COLOR.rgb * rim * rim_strength;
+}
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float band = smoothstep(0.0, 0.06, ndl) * 0.5 + smoothstep(0.45, 0.58, ndl) * 0.5;
+	DIFFUSE_LIGHT += LIGHT_COLOR * band * ATTENUATION * 0.5;
+	vec3 h = normalize(LIGHT + VIEW);
+	float spec = pow(max(dot(NORMAL, h), 0.0), 36.0);
+	SPECULAR_LIGHT += LIGHT_COLOR * smoothstep(0.35, 0.5, spec) * ATTENUATION * 0.3;
+}
+"""
+
 static var _cache: Dictionary = {}
 static var _toon_shader: Shader
 static var _wood_tex: NoiseTexture2D
@@ -91,6 +111,17 @@ static func toon(color: Color) -> ShaderMaterial:
 		m.set_shader_parameter("albedo", color)
 		_cache[key] = m
 	return _cache[key]
+
+
+## Toon-Material, das die Vertexfarben des Meshes benutzt (ganzes Schwein in einem Zeichenaufruf).
+static func toon_vc() -> ShaderMaterial:
+	if not _cache.has("toon_vc"):
+		var sh := Shader.new()
+		sh.code = TOON_VC_SHADER
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		_cache["toon_vc"] = m
+	return _cache["toon_vc"]
 
 
 ## Grüne, leicht durchsichtige Silhouette (Platzhalter für das nächste Schwein).

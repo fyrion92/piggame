@@ -1,36 +1,41 @@
 class_name Pig
 extends RigidBody3D
 ## Ein Quietsche-Schwein als Physik-Objekt. Das Aussehen wird aus einfachen Formen gebaut.
-## Sorte (type_id) = Farbe * ACC_COUNT + Zubehör  ->  10 Farben x 12 Zubehör = 120 Sorten.
+## Sorte (type_id) = Farbe * ACC_COUNT + Zubehör  ->  24 Farb-/Muster-Familien x 12 Zubehör = 288 Sorten (ca. 3000 Schweine).
 
 const COLORS: Array[Color] = [
-	Color("ff8fb3"), # Rosa
-	Color("5fa8ff"), # Blau
-	Color("ffd84a"), # Gelb
-	Color("62d26f"), # Grün
-	Color("ff9a45"), # Orange
-	Color("b07cff"), # Lila
-	Color("ff5a5a"), # Rot
-	Color("45d9d0"), # Türkis
-	Color("f2f2f2"), # Weiß
-	Color("8d8d99"), # Grau
+	Color("ff8fb3"), Color("5fa8ff"), Color("ffd84a"), Color("62d26f"), Color("ff9a45"), Color("b07cff"),
+	Color("ff5a5a"), Color("45d9d0"), Color("f2f2f2"), Color("8d8d99"),
+	Color("e0489a"), Color("8fd3ff"), Color("fff08a"), Color("3f8f4f"), Color("b5835a"), Color("3a3a42"),
+	Color("ff7a6b"), Color("2f4fa8"), Color("ffc09a"), Color("d7b8ff"), Color("c6f04a"), Color("a02a4a"),
+	Color("e8b84a"), Color("bfe8f5"),
 ]
 const COLOR_NAMES: Array[String] = [
-	"Rosa", "Blau", "Gelb", "Grün", "Orange", "Lila", "Rot", "Türkis", "Weiß", "Grau"]
+	"Rosa", "Blau", "Gelb", "Grün", "Orange", "Lila", "Rot", "Türkis", "Weiß", "Grau",
+	"Magenta", "Himmelblau", "Zitrone", "Moos", "Braun", "Schwarz",
+	"Koralle", "Marine", "Pfirsich", "Flieder", "Limette", "Bordeaux", "Gold", "Eisblau"]
 const ACC_NAMES: Array[String] = [
 	"Ohne Zubehör", "Piratenhut", "Zylinder", "Krone", "Brille", "Schleife",
 	"Partyhut", "Kochmütze", "Cowboyhut", "Sonnenbrille", "Zauberhut", "Fliege"]
+## Fellmuster-Art je Familie (Index in LOOK_NAMES).
 const LOOK_NAMES: Array[String] = [
 	"einfarbig", "gefleckt", "gestreift", "gepunktet", "getigert",
 	"mit Sternen", "mit Herzen", "mit Söckchen", "kuhgefleckt", "gegürtelt"]
+const PATTERN_KIND: Array[int] = [
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+	2, 3, 6, 1, 8, 5, 7, 9, 3, 2, 1, 5, 6, 4]
 const PATTERN_COLORS: Array[Color] = [
 	Color("ff8fb3"), Color("ffffff"), Color("d99a14"), Color("c4f5a8"), Color("a8480e"),
 	Color("ffe36a"), Color("ffffff"), Color("ffffff"), Color("2a2a2e"), Color("f0f0fa"),
+	Color("ffffff"), Color("ffffff"), Color("ff7aa8"), Color("a6e08a"), Color("4a2e1a"), Color("ffd84a"),
+	Color("ffffff"), Color("bcd0ff"), Color("ff8a2a"), Color("8f5fe0"), Color("5aa31e"), Color("ffd24a"),
+	Color("e0303a"), Color("4f8fd8"),
 ]
 const BODY_C := Vector3(0, 0, 0.03)
 const BODY_R := Vector3(0.30, 0.276, 0.315)
 const ACC_COUNT := 12
-const TYPE_COUNT := 120
+const TYPE_COUNT := 288
+const FAMILY_COUNT := 24
 
 var type_id := 0
 
@@ -50,7 +55,7 @@ static func capacity_of(t: int) -> int:
 
 static func type_name(t: int) -> String:
 	var ci := color_of(t)
-	var look := "%s %s" % [COLOR_NAMES[ci], LOOK_NAMES[ci]]
+	var look := "%s %s" % [COLOR_NAMES[ci], LOOK_NAMES[PATTERN_KIND[ci]]]
 	var a := acc_of(t)
 	return look if a == 0 else "%s · %s" % [look, ACC_NAMES[a]]
 
@@ -81,11 +86,38 @@ class Builder:
 			colors[key] = color
 		(tools[key] as SurfaceTool).append_from(mesh, 0, xf)
 
+	## Ein einziges Mesh mit Vertexfarben (1 Zeichenaufruf pro Schwein-Teil).
 	func build() -> ArrayMesh:
-		var am := ArrayMesh.new()
+		var verts := PackedVector3Array()
+		var norms := PackedVector3Array()
+		var cols := PackedColorArray()
+		var idx := PackedInt32Array()
 		for key in tools:
-			(tools[key] as SurfaceTool).commit(am)
-			am.surface_set_material(am.get_surface_count() - 1, Style.toon(colors[key]))
+			var arr: Array = (tools[key] as SurfaceTool).commit_to_arrays()
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var base := verts.size()
+			var lin: Color = (colors[key] as Color).srgb_to_linear()
+			verts.append_array(v)
+			norms.append_array(n)
+			for i in v.size():
+				cols.append(lin)
+			var ix = arr[Mesh.ARRAY_INDEX]
+			if ix != null and (ix as PackedInt32Array).size() > 0:
+				for i in (ix as PackedInt32Array):
+					idx.append(base + i)
+			else:
+				for i in v.size():
+					idx.append(base + i)
+		var out: Array = []
+		out.resize(Mesh.ARRAY_MAX)
+		out[Mesh.ARRAY_VERTEX] = verts
+		out[Mesh.ARRAY_NORMAL] = norms
+		out[Mesh.ARRAY_COLOR] = cols
+		out[Mesh.ARRAY_INDEX] = idx
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+		am.surface_set_material(0, Style.toon_vc())
 		return am
 
 
@@ -235,7 +267,7 @@ static func _heart(b: Builder, d: Vector3, w: float, color: Color) -> void:
 ## Fellmuster je Farbe: gefleckt, gestreift, gepunktet, getigert, Sterne, Herzen, Söckchen, Kuh, Gürtel.
 static func _add_pattern(b: Builder, ci: int, col: Color) -> void:
 	var pc: Color = PATTERN_COLORS[ci]
-	match ci:
+	match PATTERN_KIND[ci]:
 		1: # Blau gefleckt
 			for e in [[0.8, 0.6, 0.2, 0.085], [-0.7, 0.7, -0.2, 0.07], [0.95, -0.1, 0.5, 0.065],
 					[-0.95, 0.15, 0.55, 0.075], [0.0, 1.0, 0.35, 0.08], [0.45, 0.85, -0.7, 0.06], [-0.4, 0.5, -0.9, 0.055]]:
@@ -280,6 +312,14 @@ static func _acc_mesh(acc: int) -> ArrayMesh:
 	var m := b.build()
 	_acc_meshes[acc] = m
 	return m
+
+
+static func body_mesh_for(t: int) -> ArrayMesh:
+	return _body_mesh(color_of(t))
+
+
+static func acc_mesh_for(t: int) -> ArrayMesh:
+	return _acc_mesh(acc_of(t))
 
 
 ## Nur das Aussehen (ohne Physik). Wird auch fürs Regal benutzt. Schaut Richtung -Z.

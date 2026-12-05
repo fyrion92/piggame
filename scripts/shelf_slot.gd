@@ -15,7 +15,8 @@ var type_id := 0
 var capacity := 10
 var count := 0
 var label: Label3D
-var visuals: Array[Node3D] = []
+var mm_body: MultiMeshInstance3D
+var mm_acc: MultiMeshInstance3D
 var ghost: Node3D
 
 
@@ -94,21 +95,41 @@ func _make_visual() -> Node3D:
 	return v
 
 
-## Weit entfernte Schweine werden nicht mehr gezeichnet (spart Leistung).
-func _limit_range(n: Node) -> void:
-	if n is GeometryInstance3D:
-		(n as GeometryInstance3D).visibility_range_end = 26.0
-	for c in n.get_children():
-		_limit_range(c)
+## Alle Schweine eines Fachs werden als MultiMesh gezeichnet (je 1 Aufruf für Körper und Zubehör).
+func _ensure_multimesh() -> void:
+	if mm_body != null:
+		return
+	mm_body = _make_mm(Pig.body_mesh_for(type_id), Vector3.ZERO)
+	if Pig.acc_of(type_id) > 0:
+		mm_acc = _make_mm(Pig.acc_mesh_for(type_id), Pig.ACC_OFFSET)
+
+
+func _make_mm(mesh: Mesh, offset: Vector3) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = capacity
+	for i in capacity:
+		var basis := Basis.from_euler(Vector3(0, PI, 0)) * Basis.from_scale(Vector3.ONE * PIG_SCALE)
+		mm.set_instance_transform(i, Transform3D(basis, _pos_for(i) + basis * offset))
+	mm.visible_instance_count = 0
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.visibility_range_end = 30.0
+	add_child(mi)
+	return mi
+
+
+func _show_count() -> void:
+	_ensure_multimesh()
+	mm_body.multimesh.visible_instance_count = count
+	if mm_acc != null:
+		mm_acc.multimesh.visible_instance_count = count
 
 
 func _spawn_one() -> void:
-	var v := _make_visual()
-	v.position = _pos_for(count)
-	_limit_range(v)
-	add_child(v)
-	visuals.append(v)
 	count += 1
+	_show_count()
 
 
 ## Legt ein Schwein ins Fach. Gibt false zurück, wenn das Fach voll ist.
@@ -131,11 +152,10 @@ func stock(n: int) -> void:
 	_refresh_ghost()
 
 
-## Entfernt Schweine (z. B. "verkauft").
+## Entfernt Schweine.
 func remove_pigs(n: int) -> void:
-	for i in mini(n, count):
-		visuals.pop_back().queue_free()
-		count -= 1
+	count -= mini(n, count)
+	_show_count()
 	_update_label()
 	_refresh_ghost()
 

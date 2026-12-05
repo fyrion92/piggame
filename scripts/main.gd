@@ -7,7 +7,7 @@ const ZONE_CENTER := Vector3(0, 0, 6) # Mitte des Schweinegeheges
 const ACTIVE_TYPES := 6 # so viele Sorten sind gleichzeitig im Gehege
 const ROTATE_INTERVAL := 45.0
 const SHELF_PITCH := 6.8 # Abstand der Regaleinheiten
-const ROOM_X := 18.0
+const ROOM_X := 30.0
 const ROOM_Z_BACK := -26.0
 const ROOM_Z_FRONT := 16.0
 const ROOM_H := 8.0
@@ -24,6 +24,9 @@ var rotate_timer := 0.0
 var active_types: Array[int] = []
 var slots: Array[ShelfSlot] = []
 var sets_done := 0
+var placed := 0 # so viele Schweine stehen schon im Regal
+var total_cap := 0 # Ziel: alle Fächer voll
+var finished := false
 
 var money_label: Label
 var hand_label: Label
@@ -51,6 +54,7 @@ func _ready() -> void:
 	_update_hud()
 
 	_stock_shelves()
+	_update_hud()
 	while active_types.size() < ACTIVE_TYPES:
 		_add_active_type()
 	for i in 18:
@@ -296,7 +300,7 @@ func _build_room() -> void:
 
 	var wl := ROOM_X * 2 + WALL_T
 	_build_wall(Vector3(0, 0, ROOM_Z_BACK), 0.0, wl, [])
-	_build_wall(Vector3(0, 0, ROOM_Z_FRONT), PI, wl, [-13.0, -8.0, 8.0, 13.0], 0.0, true)
+	_build_wall(Vector3(0, 0, ROOM_Z_FRONT), PI, wl, [-25.0, -19.0, -13.0, -8.0, 8.0, 13.0, 19.0, 25.0], 0.0, true)
 	_build_wall(Vector3(-ROOM_X, 0, cz), PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
 	_build_wall(Vector3(ROOM_X, 0, cz), -PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
 
@@ -313,11 +317,13 @@ func _build_ceiling() -> void:
 	var cz := (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0
 	var y := ROOM_H + 0.15
 	var ceil_col := Color("b88a50")
-	var cols := [[-10.5, -7.5], [7.5, 10.5]] # x-Bereiche der Oberlichter
+	var cols := [[-22.5, -19.5], [-10.5, -7.5], [7.5, 10.5], [19.5, 22.5]] # x-Bereiche der Oberlichter
 	var sky_z := [[-23.0, -17.0], [-13.0, -7.0], [-3.0, 3.0], [8.0, 14.0]]
-	_ceiling_slab(-ROOM_X - 0.2, -10.5, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
-	_ceiling_slab(-7.5, 7.5, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
-	_ceiling_slab(10.5, ROOM_X + 0.2, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
+	var x_prev := -ROOM_X - 0.2
+	for c in cols:
+		_ceiling_slab(x_prev, c[0], ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
+		x_prev = c[1]
+	_ceiling_slab(x_prev, ROOM_X + 0.2, ROOM_Z_BACK - 0.2, ROOM_Z_FRONT + 0.2, y, ceil_col)
 	var glass := StandardMaterial3D.new()
 	glass.albedo_color = Color(0.8, 0.92, 1.0, 0.18)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -359,9 +365,9 @@ func _build_lamps() -> void:
 	lamp.emission = Color("ffd78a")
 	lamp.emission_energy_multiplier = 1.8
 	var shade := Style.wood(Color("5e3819"))
-	for ix in 5:
+	for ix in 9:
 		for iz in 5:
-			var pos := Vector3((ix - 2) * 7.0, ROOM_H - 1.6, ROOM_Z_BACK + 6.0 + iz * 7.5)
+			var pos := Vector3((ix - 4) * 7.0, ROOM_H - 1.6, ROOM_Z_BACK + 6.0 + iz * 7.5)
 			var cord := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
 			cm.top_radius = 0.02
@@ -391,11 +397,11 @@ func _build_lamps() -> void:
 			bulb.position = pos + Vector3(0, -0.08, 0)
 			bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(bulb)
-			if (ix + iz) % 2 == 0:
+			if ix % 2 == 0 and iz % 2 == 0:
 				var o := OmniLight3D.new()
 				o.light_color = Color(1.0, 0.82, 0.55)
-				o.light_energy = 1.1
-				o.omni_range = 11.0
+				o.light_energy = 1.2
+				o.omni_range = 13.0
 				o.position = pos + Vector3(0, -0.4, 0)
 				add_child(o)
 
@@ -404,9 +410,9 @@ func _build_lamps() -> void:
 func _build_props() -> void:
 	# Läufer im Gang zwischen den Regalreihen
 	var aisle_z := ROOM_Z_BACK + 3.9
-	_box(Vector3(0, 0.015, aisle_z), Vector3(30.0, 0.03, 3.0), Color("8c2f39"), false)
-	_box(Vector3(0, 0.02, aisle_z), Vector3(29.0, 0.03, 2.4), Color("a9414b"), false)
-	_box(Vector3(0, 0.025, aisle_z), Vector3(29.0, 0.03, 0.12), Color("e2b54a"), false)
+	_box(Vector3(0, 0.015, aisle_z), Vector3(56.0, 0.03, 3.0), Color("8c2f39"), false)
+	_box(Vector3(0, 0.02, aisle_z), Vector3(55.0, 0.03, 2.4), Color("a9414b"), false)
+	_box(Vector3(0, 0.025, aisle_z), Vector3(55.0, 0.03, 0.12), Color("e2b54a"), false)
 	# Rundläufer vor dem Gehege
 	var rug := MeshInstance3D.new()
 	var rm := CylinderMesh.new()
@@ -420,12 +426,12 @@ func _build_props() -> void:
 
 	_planter(Vector3(-11.0, 0.0, 6.0), 1)
 	_planter(Vector3(11.0, 0.0, 6.0), 2)
-	_planter(Vector3(-11.0, 0.0, -9.0), 3)
-	_planter(Vector3(11.0, 0.0, -9.0), 4)
+	_planter(Vector3(-24.0, 0.0, 4.0), 3)
+	_planter(Vector3(24.0, 0.0, 4.0), 4)
 
 	# Kisten und Fässer in den vorderen Ecken
 	for sx in [-1.0, 1.0]:
-		var base := Vector3(sx * 15.0, 0.0, 13.0)
+		var base := Vector3(sx * 26.0, 0.0, 13.0)
 		_box(base + Vector3(0, 0.5, 0), Vector3(1.1, 1.0, 1.1), WOOD)
 		_box(base + Vector3(sx * -1.2, 0.5, 0.2), Vector3(1.0, 1.0, 1.0), WOOD_DARK)
 		_box(base + Vector3(sx * -0.3, 1.5, 0.0), Vector3(0.9, 1.0, 0.9), WOOD)
@@ -528,8 +534,8 @@ func _build_outside() -> void:
 	var leaf_cols := [Color("ff8a1f"), Color("ffb02e"), Color("e8561e"), Color("ffcf3a")]
 	var trunk := _flat_mat(Color("6a4528"))
 	var count := 0
-	while count < 26:
-		var pos := Vector2(rng.randf_range(-60, 60), rng.randf_range(-55, 60))
+	while count < 40:
+		var pos := Vector2(rng.randf_range(-90, 90), rng.randf_range(-70, 70))
 		# nicht im Laden und nicht auf dem Weg
 		if absf(pos.x) < ROOM_X + 5.0 and pos.y > ROOM_Z_BACK - 5.0 and pos.y < ROOM_Z_FRONT + 4.0:
 			continue
@@ -565,7 +571,7 @@ func _build_outside() -> void:
 func _build_fireflies() -> void:
 	var p := CPUParticles3D.new()
 	p.position = Vector3(0, 3.5, (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0)
-	p.amount = 70
+	p.amount = 140
 	p.lifetime = 10.0
 	p.preprocess = 10.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -601,15 +607,16 @@ func _build_pen() -> void:
 	_box(ZONE_CENTER + Vector3(0, 5.6, 0), Vector3(1.4, 0.3, 1.4), Color("f2c200"), false)
 
 
-## 10 Regaleinheiten (je eine Farbe) mit je 12 Fächern (4 x 3 = die 12 Zubehör-Varianten).
-## Reihe 1 steht an der Rückwand, Reihe 2 als Insel davor und schaut zur Rückwand.
+## 24 Regaleinheiten (je eine Farb-/Muster-Familie) mit je 12 Fächern (4 x 3 = die 12 Zubehör-Varianten).
+## Reihe 1 steht an der Rückwand, Reihe 2 schaut ihr entgegen, Reihe 3 steht dahinter und schaut zum Gehege.
 func _build_shelf() -> void:
 	slots.resize(Pig.TYPE_COUNT)
-	for u in Pig.COLOR_NAMES.size():
-		var row := u / 5
-		var col := u % 5
+	var row_z := [ROOM_Z_BACK + 0.85, ROOM_Z_BACK + 7.0, ROOM_Z_BACK + 13.4]
+	for u in Pig.FAMILY_COUNT:
+		var row := u / 8
+		var col := u % 8
 		var unit := Node3D.new()
-		unit.position = Vector3((col - 2) * SHELF_PITCH, 0, ROOM_Z_BACK + 0.85 if row == 0 else ROOM_Z_BACK + 7.0)
+		unit.position = Vector3((col - 3.5) * SHELF_PITCH, 0, row_z[row])
 		if row == 1:
 			unit.rotation.y = PI
 		add_child(unit)
@@ -649,7 +656,7 @@ func _build_shelf() -> void:
 		txt.position = Vector3(0.45, sy + 0.14, sz + 0.1)
 		unit.add_child(txt)
 		var sub := Label3D.new()
-		sub.text = String(Pig.LOOK_NAMES[u])
+		sub.text = String(Pig.LOOK_NAMES[Pig.PATTERN_KIND[u]])
 		sub.font_size = 44
 		sub.pixel_size = 0.0055
 		sub.modulate = Color("7a4a2a")
@@ -670,21 +677,26 @@ func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void
 
 func _add_active_type() -> void:
 	# nur Sorten, deren Fach noch nicht voll ist
-	var t := randi() % Pig.TYPE_COUNT
-	var tries := 0
-	while (active_types.has(t) or slots[t].is_full()) and tries < 200:
-		t = randi() % Pig.TYPE_COUNT
-		tries += 1
-	active_types.append(t)
+	var open: Array[int] = []
+	for t in Pig.TYPE_COUNT:
+		if not slots[t].is_full() and not active_types.has(t):
+			open.append(t)
+	if open.is_empty():
+		return
+	active_types.append(open[randi() % open.size()])
 
 
-## Regale vorbestücken: jedes Fach zu etwa 35-80 % gefüllt.
+## Regale vorbestücken: jedes Fach zu etwa 15-45 % gefüllt, der Rest ist deine Arbeit.
 func _stock_shelves() -> void:
 	for slot in slots:
-		slot.stock(int(slot.capacity * randf_range(0.35, 0.8)))
+		slot.stock(int(slot.capacity * randf_range(0.15, 0.45)))
+		total_cap += slot.capacity
+		placed += slot.count
 
 
 func _spawn_pig(height: float) -> void:
+	if active_types.is_empty():
+		return
 	var p := Pig.create(active_types[randi() % active_types.size()])
 	p.position = ZONE_CENTER + Vector3(randf_range(-1.5, 1.5), height, randf_range(-1.5, 1.5))
 	p.rotation.y = randf() * TAU
@@ -694,14 +706,14 @@ func _spawn_pig(height: float) -> void:
 # ---------------------------------------------------------------- Spiellogik
 
 func deposit(slot: ShelfSlot) -> void:
-	var placed := 0
+	var placed_now := 0
 	var remaining: Array = []
 	for idx in player.carried:
 		if idx == slot.type_id and slot.add_pig():
-			placed += 1
+			placed_now += 1
 		else:
 			remaining.append(idx)
-	if placed == 0:
+	if placed_now == 0:
 		player.play(Sfx.buzz())
 		if slot.is_full():
 			toast("Fach voll!")
@@ -709,12 +721,15 @@ func deposit(slot: ShelfSlot) -> void:
 			toast("Kein passendes Schwein in der Hand")
 		return
 	player.carried = remaining
-	var gain := _pig_value() * placed
+	placed += placed_now
+	var gain := _pig_value() * placed_now
 	money += gain
 	player.play(Sfx.squeak(Pig.color_of(slot.type_id)))
 	player.play(Sfx.cash())
 	toast("+$%d" % gain)
 	_update_hud()
+	if placed >= total_cap and not finished:
+		_finale()
 
 
 ## Satz komplett: Bonus, dann wird das Fach nach kurzer Zeit wieder geleert.
@@ -725,8 +740,16 @@ func _on_slot_completed(slot: ShelfSlot) -> void:
 	player.play(Sfx.cash())
 	toast("Fach komplett! Bonus +$%d" % bonus)
 	_update_hud()
-	await get_tree().create_timer(2.5).timeout
-	slot.remove_pigs(int(slot.capacity * randf_range(0.5, 0.75)))
+	# Fertige Sorte aus dem Gehege nehmen
+	active_types.erase(slot.type_id)
+	for p in get_tree().get_nodes_in_group("pigs"):
+		if (p as Pig).type_id == slot.type_id and not p.is_queued_for_deletion():
+			p.queue_free()
+	while active_types.size() < ACTIVE_TYPES:
+		var before := active_types.size()
+		_add_active_type()
+		if active_types.size() == before:
+			break
 
 
 func _pig_value() -> int:
@@ -736,6 +759,8 @@ func _pig_value() -> int:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
+			if end_layer != null and is_instance_valid(end_layer):
+				return
 			_set_paused(not get_tree().paused)
 		elif event.keycode == KEY_1:
 			_buy_capacity()
@@ -776,6 +801,8 @@ const HUD_GREEN := Color("7dff7d")
 const HUD_GOLD := Color("ffc933")
 
 var value_label: Label
+var progress_label: Label
+var progress_bar: ProgressBar
 var level_label: Label
 var level_bar: ProgressBar
 var hand_bar: ProgressBar
@@ -872,6 +899,22 @@ func _build_hud() -> void:
 	money_label = _label(40)
 	money_label.add_theme_color_override("font_color", HUD_GREEN)
 	top_row.add_child(money_label)
+
+	# Oben links: Fortschritt (einsortierte Schweine / alle Plätze)
+	var tl := _panel(18)
+	layer.add_child(tl)
+	_place(tl, 0.0, 0.0, 20, 14)
+	var tl_col := VBoxContainer.new()
+	tl_col.add_theme_constant_override("separation", 4)
+	tl.add_child(tl_col)
+	var tl_row := HBoxContainer.new()
+	tl_row.add_theme_constant_override("separation", 10)
+	tl_col.add_child(tl_row)
+	tl_row.add_child(_icon("S", Pig.COLORS[0], 34))
+	progress_label = _label(30)
+	tl_row.add_child(progress_label)
+	progress_bar = _bar(Color("ff8fb3"), Vector2(220, 10))
+	tl_col.add_child(progress_bar)
 
 	# Oben rechts: Wert pro Schwein + Level
 	var tr := _panel(18)
@@ -977,6 +1020,8 @@ func _fmt(n: int) -> String:
 
 func _update_hud() -> void:
 	money_label.text = _fmt(money)
+	progress_label.text = "%s / %s" % [_fmt(placed), _fmt(total_cap)]
+	progress_bar.value = float(placed) / maxf(total_cap, 1) * 100.0
 	value_label.text = "$%d" % _pig_value()
 	var upgrades := int(round((value_mult - 1.0) / 0.5)) + (player.capacity - Player.START_CAPACITY) / 2
 	level_label.text = "LVL %d" % (1 + upgrades)
@@ -1016,6 +1061,81 @@ func toast(text: String) -> void:
 	toast_tween = create_tween()
 	toast_tween.tween_interval(1.0)
 	toast_tween.tween_property(toast_label, "modulate:a", 0.0, 0.5)
+
+
+# ---------------------------------------------------------------- Finale
+
+var end_layer: CanvasLayer
+
+
+func _finale() -> void:
+	finished = true
+	player.play(Sfx.cash())
+	end_layer = CanvasLayer.new()
+	end_layer.layer = 11
+	add_child(end_layer)
+	var root := Control.new()
+	root.theme = Ui.make_theme()
+	end_layer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.03, 0.02, 0.7)
+	root.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var conf := CPUParticles2D.new()
+	conf.position = Vector2(get_viewport().get_visible_rect().size.x / 2.0, -20)
+	conf.amount = 160
+	conf.lifetime = 5.0
+	conf.preprocess = 4.0
+	conf.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	conf.emission_rect_extents = Vector2(get_viewport().get_visible_rect().size.x / 2.0, 4)
+	conf.direction = Vector2(0, 1)
+	conf.spread = 20.0
+	conf.gravity = Vector2(0, 120)
+	conf.initial_velocity_min = 80.0
+	conf.initial_velocity_max = 200.0
+	conf.angular_velocity_min = -180.0
+	conf.angular_velocity_max = 180.0
+	conf.scale_amount_min = 5.0
+	conf.scale_amount_max = 10.0
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+	ramp.colors = PackedColorArray([Color("ff8fb3"), Color("ffd84a"), Color("62d26f"), Color("5fa8ff"), Color("b07cff")])
+	conf.color_initial_ramp = ramp
+	root.add_child(conf)
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	center.add_child(box)
+	var title := Label.new()
+	title.text = "GESCHAFFT!"
+	title.add_theme_font_size_override("font_size", 72)
+	title.add_theme_color_override("font_color", HUD_GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "Alle %s Schweine sind einsortiert.\nDer Laden ist perfekt aufgeräumt!\nGeld: $%s" % [_fmt(total_cap), _fmt(money)]
+	sub.add_theme_font_size_override("font_size", 28)
+	sub.add_theme_color_override("font_color", Color.WHITE)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var keep := Ui.menu_item("Weiter bummeln")
+	keep.pressed.connect(func() -> void:
+		get_tree().paused = false
+		end_layer.queue_free()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	var menu := Ui.menu_item("Hauptmenü")
+	menu.pressed.connect(func() -> void:
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://menu.tscn"))
+	for b in [keep, menu]:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(b)
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	keep.grab_focus()
 
 
 # ---------------------------------------------------------------- Pause
