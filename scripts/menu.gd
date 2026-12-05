@@ -5,6 +5,7 @@ const VERSION_TEXT := "v0.1  ·  Godot 4.7"
 
 var main_box: Control
 var options: OptionsPanel
+var credits: CreditsPanel
 var content: Control
 
 
@@ -32,6 +33,13 @@ func _ready() -> void:
 	options.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	options.closed.connect(_show_options.bind(false))
 	content.add_child(options)
+
+	credits = CreditsPanel.new()
+	credits.visible = false
+	credits.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	credits.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	credits.closed.connect(_show_credits.bind(false))
+	content.add_child(credits)
 
 	var ver := Label.new()
 	ver.text = VERSION_TEXT
@@ -75,13 +83,22 @@ func _build_main() -> Control:
 	play.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main.tscn"))
 	var opt := Ui.menu_item("Optionen")
 	opt.pressed.connect(_show_options.bind(true))
+	var cred := Ui.menu_item("Credits")
+	cred.pressed.connect(_show_credits.bind(true))
 	var quit := Ui.menu_item("Beenden")
 	quit.pressed.connect(func() -> void: get_tree().quit())
-	for b in [play, opt, quit]:
+	for b in [play, opt, cred, quit]:
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		v.add_child(b)
 	play.grab_focus.call_deferred()
 	return v
+
+
+func _show_credits(on: bool) -> void:
+	credits.visible = on
+	main_box.visible = not on
+	if not on:
+		main_box.get_child(main_box.get_child_count() - 2).grab_focus()
 
 
 func _show_options(on: bool) -> void:
