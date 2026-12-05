@@ -17,6 +17,9 @@ var shadows := true
 var msaa := 1 # 0 aus, 1 = 2x, 2 = 4x
 var brightness := 1.0
 var show_fps := false
+var outlines := true # Comic-Umrisse an den Schweinen
+var dof := true # Tiefenunschärfe
+var vignette := true
 
 # Wird vom Menü gesetzt: welcher Spielstand (1-3) und ob geladen werden soll
 var slot := 1
@@ -45,6 +48,9 @@ func load_settings() -> void:
 	msaa = cfg.get_value("video", "msaa", msaa)
 	brightness = cfg.get_value("video", "brightness", brightness)
 	show_fps = cfg.get_value("video", "show_fps", show_fps)
+	outlines = cfg.get_value("video", "outlines", outlines)
+	dof = cfg.get_value("video", "dof", dof)
+	vignette = cfg.get_value("video", "vignette", vignette)
 
 
 func save_settings() -> void:
@@ -61,6 +67,9 @@ func save_settings() -> void:
 	cfg.set_value("video", "msaa", msaa)
 	cfg.set_value("video", "brightness", brightness)
 	cfg.set_value("video", "show_fps", show_fps)
+	cfg.set_value("video", "outlines", outlines)
+	cfg.set_value("video", "dof", dof)
+	cfg.set_value("video", "vignette", vignette)
 	cfg.save(PATH)
 
 
@@ -77,6 +86,9 @@ func reset_defaults() -> void:
 	msaa = 1
 	brightness = 1.0
 	show_fps = false
+	outlines = true
+	dof = true
+	vignette = true
 	apply()
 
 

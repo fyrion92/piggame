@@ -24,6 +24,8 @@ var env: Environment
 var sun: DirectionalLight3D
 var lamp_lights: Array[OmniLight3D] = []
 var fps_label: Label
+var vig: ColorRect
+var dof_quad: MeshInstance3D
 var stream_in := 11.0
 var shelf_rects: Array[Rect2] = []
 var slots: Array[ShelfSlot] = []
@@ -53,6 +55,7 @@ func _ready() -> void:
 	player.hand_changed.connect(_update_hud)
 	player.hint_changed.connect(func(t: String) -> void: hint_label.text = t)
 
+	_build_dof()
 	_build_hud()
 	_build_pause_menu()
 	_update_hud()
@@ -910,7 +913,7 @@ func _build_hud() -> void:
 	add_child(layer)
 
 	# Zarte Vignette: dunkelt die Bildränder leicht ab und lenkt den Blick zur Mitte
-	var vig := ColorRect.new()
+	vig = ColorRect.new()
 	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vs := Shader.new()
 	vs.code = """
@@ -1109,6 +1112,55 @@ func toast(text: String) -> void:
 
 # ---------------------------------------------------------------- Grafik-Optionen und Speichern
 
+## Tiefenunschärfe: ein bildfüllendes Dreieck vor der Kamera liest Bild und Tiefe und verwischt die Ferne.
+## Funktioniert in beiden Renderern (Kompatibilität und Forward+).
+func _build_dof() -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, depth_test_disabled, cull_disabled;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform bool compat = true;
+uniform float focus = 14.0;
+uniform float range = 34.0;
+uniform float strength = 3.5;
+void vertex() {
+	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+}
+void fragment() {
+	float d = texture(depth_tex, SCREEN_UV).x;
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, compat ? d * 2.0 - 1.0 : d);
+	vec4 v = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	float dist = -v.z / v.w;
+	float coc = clamp((dist - focus) / range, 0.0, 1.0);
+	vec2 px = vec2(1.0) / vec2(textureSize(screen_tex, 0));
+	vec3 acc = texture(screen_tex, SCREEN_UV).rgb;
+	float w = 1.0;
+	for (int i = 1; i <= 12; i++) {
+		float a = float(i) * 2.399963;
+		float r = sqrt(float(i) / 12.0) * strength * coc;
+		vec2 o = vec2(cos(a), sin(a)) * r * px;
+		acc += texture(screen_tex, SCREEN_UV + o).rgb;
+		w += 1.0;
+	}
+	ALBEDO = acc / w;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("compat", RenderingServer.get_current_rendering_method() != "forward_plus")
+	mat.render_priority = -128 # zuerst im Transparenz-Durchgang, damit Beschriftungen und Glas darüber liegen
+	var qm := QuadMesh.new()
+	qm.size = Vector2(2, 2)
+	dof_quad = MeshInstance3D.new()
+	dof_quad.mesh = qm
+	dof_quad.material_override = mat
+	dof_quad.extra_cull_margin = 16384.0
+	dof_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	player.camera.add_child(dof_quad)
+
+
 ## Wendet Qualität, Schatten und Helligkeit aus den Optionen an.
 func _apply_graphics() -> void:
 	var q := Settings.quality
@@ -1127,6 +1179,11 @@ func _apply_graphics() -> void:
 	env.ssr_enabled = false
 	if player != null:
 		player.camera.fov = Settings.fov
+	Style.set_outlines(Settings.outlines)
+	if dof_quad != null:
+		dof_quad.visible = Settings.dof
+	if vig != null:
+		vig.visible = Settings.vignette
 	if fps_label != null:
 		fps_label.visible = Settings.show_fps
 

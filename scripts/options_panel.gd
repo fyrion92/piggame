@@ -23,7 +23,7 @@ func _ready() -> void:
 	tabs.add_theme_constant_override("separation", 8)
 	_col.add_child(tabs)
 	var group := ButtonGroup.new()
-	var names := ["Spiel", "Grafik", "Audio"]
+	var names := ["Spiel", "Grafik", "Effekte", "Audio"]
 	for i in names.size():
 		var b := Ui.button(names[i], 150)
 		b.toggle_mode = true
@@ -39,7 +39,8 @@ func _ready() -> void:
 
 	_build_game(_pages[0])
 	_build_video(_pages[1])
-	_build_audio(_pages[2])
+	_build_effects(_pages[2])
+	_build_audio(_pages[3])
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -64,7 +65,8 @@ func _rebuild() -> void:
 			c.queue_free()
 	_build_game(_pages[0])
 	_build_video(_pages[1])
-	_build_audio(_pages[2])
+	_build_effects(_pages[2])
+	_build_audio(_pages[3])
 
 
 func _show_page(i: int) -> void:
@@ -104,6 +106,23 @@ func _build_video(p: Control) -> void:
 	_slider(p, "Helligkeit", 0.7, 1.4, 0.05, Settings.brightness, func(v: float) -> void:
 		Settings.brightness = v
 		Settings.changed.emit(), func(v: float) -> String: return "%d %%" % roundi(v * 100.0))
+
+
+func _build_effects(p: Control) -> void:
+	_toggle(p, "Comic-Umrisse an den Schweinen", Settings.outlines, func(on: bool) -> void:
+		Settings.outlines = on
+		Settings.changed.emit())
+	_toggle(p, "Tiefenunschärfe (Ferne unscharf)", Settings.dof, func(on: bool) -> void:
+		Settings.dof = on
+		Settings.changed.emit())
+	_toggle(p, "Vignette (dunkle Bildränder)", Settings.vignette, func(on: bool) -> void:
+		Settings.vignette = on
+		Settings.changed.emit())
+	var hint := Label.new()
+	hint.text = "Alle Effekte kosten etwas Leistung und lassen sich hier ausschalten."
+	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_color_override("font_color", Ui.TEXT_DIM)
+	p.add_child(hint)
 
 
 func _build_audio(p: Control) -> void:

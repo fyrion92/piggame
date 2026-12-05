@@ -113,6 +113,34 @@ static func toon(color: Color) -> ShaderMaterial:
 	return _cache[key]
 
 
+const OUTLINE_SHADER := """
+shader_type spatial;
+render_mode cull_front, unshaded;
+uniform float width = 0.014;
+void vertex() {
+	VERTEX += NORMAL * width;
+}
+void fragment() {
+	ALBEDO = vec3(0.07, 0.04, 0.05);
+}
+"""
+
+
+## Schaltet die schwarzen Comic-Umrisse (umgestülpte Hülle) an den Schweinen an oder aus.
+static func set_outlines(on: bool) -> void:
+	var m := toon_vc()
+	if not on:
+		m.next_pass = null
+		return
+	if not _cache.has("outline"):
+		var sh := Shader.new()
+		sh.code = OUTLINE_SHADER
+		var om := ShaderMaterial.new()
+		om.shader = sh
+		_cache["outline"] = om
+	m.next_pass = _cache["outline"]
+
+
 ## Toon-Material, das die Vertexfarben des Meshes benutzt (ganzes Schwein in einem Zeichenaufruf).
 static func toon_vc() -> ShaderMaterial:
 	if not _cache.has("toon_vc"):
