@@ -154,30 +154,31 @@ func _flat_mat(c: Color) -> Material:
 	return _flat_mats[key]
 
 
-## Gemusterter Kachelboden (Gold/Creme im Schachbrett, lila Fugen, dunkler Ring als „Wirbel“).
+## Holzdielenboden (256x256 px = 4 m x 4 m).
 func _tile_texture() -> ImageTexture:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	# Holzdielen: 8 Bretter quer, je mit eigenem Farbton, Maserung und dunkler Fuge
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var gold := Color("e2a52f")
-	var cream := Color("d8d1bb")
-	var purple := Color("4c3260")
-	for ty in 4:
-		for tx in 4:
-			var is_gold := (tx + ty) % 2 == 0
-			var base := gold if is_gold else cream
-			var tint := rng.randf_range(0.92, 1.05)
-			for y in 64:
-				for x in 64:
-					var c := Color(base.r * tint, base.g * tint, base.b * tint)
-					var d := Vector2(x - 32, y - 32).length()
-					if x < 3 or y < 3 or x > 60 or y > 60:
-						c = purple
-					elif is_gold and d > 12.0 and d < 17.0:
-						c = purple.lerp(c, 0.2)
-					elif not is_gold and d < 3.5:
-						c = c.darkened(0.45)
-					img.set_pixel(tx * 64 + x, ty * 64 + y, c)
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.05
+	var seam := Color("3a2210")
+	for i in 8:
+		var tone := rng.randf_range(0.82, 1.08)
+		var base := Color("a9743f") * tone
+		var off := rng.randi_range(0, 255)
+		for y in 32:
+			for x in 256:
+				var g := noise.get_noise_2d((x + off) * 0.35, i * 40.0 + y * 3.0) * 0.12
+				var c := Color(base.r + g, base.g + g * 0.8, base.b + g * 0.6)
+				if y == 0:
+					c = seam
+				elif y == 1:
+					c = c.darkened(0.25)
+				# Stoßfuge
+				if x == (off % 200) + 20 and y > 0:
+					c = seam
+				img.set_pixel(x, i * 32 + y, c)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
