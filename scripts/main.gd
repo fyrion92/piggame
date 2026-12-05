@@ -253,17 +253,17 @@ func _build_wall(pos: Vector3, rot_y: float, length: float, windows: Array, door
 		var x0: float = w - 1.3
 		var x1: float = w + 1.3
 		# Glasscheibe (blockiert den Spieler, wirft keinen Schatten)
-		var pane := _wbox(root, x0, x1, 1.5, 3.9, Color.WHITE, 0.0, 0.04, true)
+		var pane := _wbox(root, x0 - 0.03, x1 + 0.03, 1.47, 3.93, Color.WHITE, 0.0, 0.04, true)
 		var pm := pane.get_child(0) as MeshInstance3D
 		pm.material_override = glass
 		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# Rahmen, Sprossenkreuz (4 eckige Scheiben), Fensterbank
-		_wbox(root, x0 - 0.1, x1 + 0.1, 3.9, 4.1, WOOD, 0.22, 0.2, false)
-		_wbox(root, x0 - 0.1, x1 + 0.1, 1.4, 1.5, WOOD, 0.22, 0.2, false)
-		_wbox(root, x0 - 0.1, x0 + 0.05, 1.5, 3.9, WOOD, 0.22, 0.2, false)
-		_wbox(root, x1 - 0.05, x1 + 0.1, 1.5, 3.9, WOOD, 0.22, 0.2, false)
-		_wbox(root, w - 0.05, w + 0.05, 1.5, 3.9, WOOD, 0.1, 0.1, false)
-		_wbox(root, x0, x1, 2.65, 2.75, WOOD, 0.1, 0.1, false)
+		_wbox(root, x0 - 0.1, x1 + 0.1, 3.88, 4.1, WOOD, 0.22, 0.2, false)
+		_wbox(root, x0 - 0.1, x1 + 0.1, 1.4, 1.52, WOOD, 0.22, 0.2, false)
+		_wbox(root, x0 - 0.095, x0 + 0.05, 1.5, 3.9, WOOD, 0.221, 0.2, false)
+		_wbox(root, x1 - 0.05, x1 + 0.095, 1.5, 3.9, WOOD, 0.221, 0.2, false)
+		_wbox(root, w - 0.05, w + 0.05, 1.48, 3.92, WOOD, 0.1, 0.1, false)
+		_wbox(root, x0 - 0.02, x1 + 0.02, 2.65, 2.75, WOOD, 0.1, 0.1, false)
 		_wbox(root, x0 - 0.3, x1 + 0.3, 1.38, 1.46, WOOD_DARK, 0.42, 0.5, false)
 
 	for d in doors:
