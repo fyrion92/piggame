@@ -1118,6 +1118,13 @@ func _apply_graphics() -> void:
 	stream_in = [8.0, 11.0, 13.0][q]
 	for i in lamp_lights.size():
 		lamp_lights[i].visible = q >= 2 or (q == 1 and i % 3 != 2) or (q == 0 and i % 3 == 0)
+	# Nur im Forward+-Renderer vorhanden (im Kompatibilitätsmodus werden diese Felder ignoriert)
+	var fancy := RenderingServer.get_current_rendering_method() == "forward_plus" and q >= 1
+	env.ssao_enabled = fancy
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.0
+	env.ssil_enabled = fancy and q >= 2
+	env.ssr_enabled = false
 	if player != null:
 		player.camera.fov = Settings.fov
 	if fps_label != null:
