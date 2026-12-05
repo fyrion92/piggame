@@ -3,7 +3,7 @@
 Ego-Perspektive: Schweine aus dem Gehege aufheben und ins passende Regalfach legen.
 
 ## Starten
-1. Godot 4.3 oder neuer von https://godotengine.org herunterladen (die normale Version, nicht "Mono").
+1. Godot 4.7 oder neuer von https://godotengine.org herunterladen (die normale Version, nicht "Mono").
 2. Godot starten, im Projektmanager auf **Importieren** klicken und die Datei `project.godot` wählen.
 3. Oben rechts auf **Play** klicken (F5). Es ist keine weitere Einrichtung nötig, die Szene wird komplett per Code gebaut.
 
