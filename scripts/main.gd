@@ -762,7 +762,7 @@ func deposit(slot: ShelfSlot) -> void:
 	player.carried = remaining
 	placed += placed_now
 	var gain := _pig_value() * placed_now
-	var lucky := randf() < 0.04 * talent_rank("lucky")
+	var lucky := randf() < 0.01 * talent_total("lucky")
 	if lucky:
 		gain *= 5
 	money += gain
@@ -776,7 +776,7 @@ func deposit(slot: ShelfSlot) -> void:
 
 ## Satz komplett: Bonus, dann wird das Fach nach kurzer Zeit wieder geleert.
 func _on_slot_completed(slot: ShelfSlot) -> void:
-	var bonus := int(_pig_value() * slot.capacity * 2 * (1.0 + 0.5 * talent_rank("bonus")))
+	var bonus := int(_pig_value() * slot.capacity * 2 * (1.0 + 0.01 * talent_total("bonus")))
 	money += bonus
 	sets_done += 1
 	player.play(Sfx.cash())
@@ -785,7 +785,7 @@ func _on_slot_completed(slot: ShelfSlot) -> void:
 
 
 func _pig_value() -> int:
-	return int(round(base_value * value_mult * (1.0 + 0.2 * talent_rank("haggle"))))
+	return int(round(base_value * value_mult * (1.0 + 0.01 * talent_total("value"))))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1132,8 +1132,18 @@ func toast(text: String) -> void:
 
 # ---------------------------------------------------------------- Talente
 
-func talent_rank(id: String) -> int:
-	return int(talents.get(id, 0))
+func talent_has(id: String) -> bool:
+	return talents.has(id)
+
+
+## Summe eines Effekts über alle gelernten Talente.
+func talent_total(key: String) -> int:
+	var sum := 0
+	for id in talents:
+		var n := Talents.node(id)
+		if not n.is_empty() and n.key == key:
+			sum += int(n.val)
+	return sum
 
 
 func talent_earned() -> int:
@@ -1143,8 +1153,7 @@ func talent_earned() -> int:
 func talent_spent() -> int:
 	var sum := 0
 	for id in talents:
-		for r in int(talents[id]):
-			sum += Talents.next_cost(id, r)
+		sum += int(Talents.node(id).get("cost", 0))
 	return sum
 
 
@@ -1153,32 +1162,28 @@ func talent_free() -> int:
 
 
 func talent_unlocked(id: String) -> bool:
-	var d := Talents.def(id)
-	for k in d.req:
-		if talent_rank(k) < int(d.req[k]):
-			return false
-	return true
+	var n := Talents.node(id)
+	return not n.is_empty() and (n.parent == "" or talents.has(n.parent))
 
 
 func talent_buy(id: String) -> void:
-	var d := Talents.def(id)
-	var r := talent_rank(id)
-	if r >= int(d.max) or not talent_unlocked(id) or talent_free() < Talents.next_cost(id, r):
+	var n := Talents.node(id)
+	if n.is_empty() or talents.has(id) or not talent_unlocked(id) or talent_free() < int(n.cost):
 		return
-	talents[id] = r + 1
+	talents[id] = true
 	player.play(Sfx.cash())
 	_apply_talents()
 	_update_hud()
 
 
 func _apply_talents() -> void:
-	player.talent_carry = 2 * talent_rank("hands") + 4 * talent_rank("pack") + 6 * talent_rank("stack")
-	player.reach = 4.5 + talent_rank("reach")
+	player.talent_carry = talent_total("carry")
+	player.reach = 4.5 + talent_total("reach")
 	player.apply_reach()
-	player.grab_extra = talent_rank("grab")
-	player.speed_mult = 1.0 + 0.08 * talent_rank("speed")
-	player.jump_mult = 1.0 + 0.12 * talent_rank("jump")
-	player.can_sprint = talent_rank("sprint") > 0
+	player.grab_extra = talent_total("grab")
+	player.speed_mult = 1.0 + 0.01 * talent_total("speed")
+	player.jump_mult = 1.0 + 0.01 * talent_total("jump")
+	player.can_sprint = talent_total("sprint") > 0
 
 
 func _build_talents() -> void:
@@ -1310,7 +1315,8 @@ func _load_game(d: Dictionary) -> void:
 	talents = {}
 	var td: Dictionary = d.get("talents", {})
 	for k in td:
-		talents[k] = int(td[k])
+		if not Talents.node(k).is_empty(): # alte Talent-IDs werden verworfen (Punkte kommen zurück)
+			talents[k] = true
 	finished = bool(d.get("finished", false))
 	play_time = float(d.get("play_time", 0.0))
 	var counts: Array = d.get("slot_counts", [])
