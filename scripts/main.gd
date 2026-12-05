@@ -2,7 +2,7 @@ extends Node3D
 ## Baut die komplette Szene per Code auf: Raum, Schweinegehege, Regal, Spieler und HUD.
 
 const ZONE_CENTER := Vector3(0, 0, 6) # Mitte des Schweinegeheges
-const SHELF_PITCH := 9.0 # Abstand der Regaleinheiten
+const SHELF_PITCH := 7.2 # Abstand der Regaleinheiten
 const ROOM_X := 30.0
 const ROOM_Z_BACK := -26.0
 const ROOM_Z_FRONT := 16.0
@@ -295,6 +295,7 @@ func _build_room() -> void:
 	_build_lamps()
 	_build_props()
 
+	_build_quotes()
 	_build_outside()
 	_build_fireflies()
 
@@ -342,6 +343,47 @@ func _ceiling_slab(x0: float, x1: float, z0: float, z1: float, y: float, color: 
 	if x1 - x0 < 0.01 or z1 - z0 < 0.01:
 		return
 	_box(Vector3((x0 + x1) / 2.0, y, (z0 + z1) / 2.0), Vector3(x1 - x0, 0.3, z1 - z0), color, false)
+
+
+## Eastereggs: Holzschilder mit bekannten Spruechen an den Seitenwänden.
+func _build_quotes() -> void:
+	var quotes := [
+		["Bleib ein Weilchen und hör zu.", "— ein weiser Mann in Tristram"],
+		["Der Kuchen ist eine Lüge.", "— Portal"],
+		["Wach auf, Samurai!", "— Night City"],
+		["Lok'tar ogar!", "— Orgrimmar"],
+		["Es ist gefährlich, allein zu gehen!", "— Hyrule"],
+		["Mrglrglrgl!", "— Murloc"],
+		["Stay hungry, stay oink.", "— Silicon Valley"],
+		["Die Antwort ist 42 Schweine.", "— Per Anhalter durch die Galaxis"],
+	]
+	for i in quotes.size():
+		var left: bool = i < 4
+		var z := ROOM_Z_BACK + 9.0 + (i % 4) * 7.0
+		var root := Node3D.new()
+		root.position = Vector3(-ROOM_X + 0.4 if left else ROOM_X - 0.4, 5.6, z)
+		root.rotation.y = PI / 2.0 if left else -PI / 2.0
+		add_child(root)
+		_part_in(root, Vector3(3.6, 1.0, 0.08), Vector3.ZERO, WOOD_DARK)
+		_part_in(root, Vector3(3.4, 0.82, 0.1), Vector3(0, 0, 0.01), Color("f1e2b8"))
+		var t := Label3D.new()
+		t.text = quotes[i][0]
+		t.font_size = 40
+		t.pixel_size = 0.0052
+		t.modulate = Color("3b2412")
+		t.outline_size = 0
+		t.double_sided = false
+		t.position = Vector3(0, 0.1, 0.07)
+		root.add_child(t)
+		var u := Label3D.new()
+		u.text = quotes[i][1]
+		u.font_size = 28
+		u.pixel_size = 0.0048
+		u.modulate = Color("7a4a2a")
+		u.outline_size = 0
+		u.double_sided = false
+		u.position = Vector3(0, -0.22, 0.07)
+		root.add_child(u)
 
 
 ## Hängelampen mit Kabel und Schirm; einige davon strahlen wirklich (warmes Punktlicht).
@@ -535,15 +577,21 @@ func _build_pen() -> void:
 
 
 ## 24 Regaleinheiten (je eine Farb-/Muster-Familie) mit je 12 Fächern (4 x 3 = die 12 Zubehör-Varianten).
-## 4 Reihen zu je 6 Einheiten, paarweise einander zugewandt (Gänge), mit Querwegen dazwischen; das Gehege bleibt frei.
+## 4 Reihen (8, 8, 7, 7 Einheiten), paarweise einander zugewandt (Gänge), mit Querwegen dazwischen; das Gehege bleibt frei.
 func _build_shelf() -> void:
 	slots.resize(Pig.TYPE_COUNT)
 	var row_z := [ROOM_Z_BACK + 0.85, ROOM_Z_BACK + 7.0, ROOM_Z_BACK + 14.0, ROOM_Z_BACK + 20.15]
+	var row_sizes := [8, 8, 7, 7]
+	var u_in_row := 0
+	var row := 0
 	for u in Pig.FAMILY_COUNT:
-		var row := u / 6
-		var col := u % 6
+		if u_in_row >= row_sizes[row]:
+			row += 1
+			u_in_row = 0
+		var col := u_in_row
+		u_in_row += 1
 		var unit := Node3D.new()
-		unit.position = Vector3((col - 2.5) * SHELF_PITCH, 0, row_z[row])
+		unit.position = Vector3((col - (row_sizes[row] - 1) / 2.0) * SHELF_PITCH, 0, row_z[row])
 		shelf_rects.append(Rect2(unit.position.x - 3.6, unit.position.z - 1.4, 7.2, 2.8))
 		if row % 2 == 1:
 			unit.rotation.y = PI
@@ -585,7 +633,7 @@ func _build_shelf() -> void:
 		txt.position = Vector3(0.45, sy + 0.14, sz + 0.12)
 		unit.add_child(txt)
 		var sub := Label3D.new()
-		sub.text = String(Pig.LOOK_NAMES[Pig.PATTERN_KIND[u]])
+		sub.text = Pig.family_sub(u)
 		sub.font_size = 44
 		sub.pixel_size = 0.0055
 		sub.modulate = Color("7a4a2a")

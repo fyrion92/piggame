@@ -1,7 +1,7 @@
 class_name Pig
 extends RigidBody3D
 ## Ein Quietsche-Schwein als Physik-Objekt. Das Aussehen wird aus einfachen Formen gebaut.
-## Sorte (type_id) = Farbe * ACC_COUNT + Zubehör  ->  24 Farb-/Muster-Familien x 12 Zubehör = 288 Sorten (ca. 3000 Schweine).
+## Sorte (type_id) = Farbe * ACC_COUNT + Zubehör  ->  30 Familien x 12 Zubehör = 360 Sorten, zusammen genau 3600 Schweine.
 
 const COLORS: Array[Color] = [
 	Color("ff8fb3"), Color("5fa8ff"), Color("ffd84a"), Color("62d26f"), Color("ff9a45"), Color("b07cff"),
@@ -9,11 +9,13 @@ const COLORS: Array[Color] = [
 	Color("e0489a"), Color("8fd3ff"), Color("fff08a"), Color("3f8f4f"), Color("b5835a"), Color("3a3a42"),
 	Color("ff7a6b"), Color("2f4fa8"), Color("ffc09a"), Color("d7b8ff"), Color("c6f04a"), Color("a02a4a"),
 	Color("e8b84a"), Color("bfe8f5"),
+	Color("7a1218"), Color("4fb0a0"), Color("5c8f3a"), Color("2f6fd0"), Color("fff04a"), Color("8fb38a"),
 ]
 const COLOR_NAMES: Array[String] = [
 	"Rosa", "Blau", "Gelb", "Grün", "Orange", "Lila", "Rot", "Türkis", "Weiß", "Grau",
 	"Magenta", "Himmelblau", "Zitrone", "Moos", "Braun", "Schwarz",
-	"Koralle", "Marine", "Pfirsich", "Flieder", "Limette", "Bordeaux", "Gold", "Eisblau"]
+	"Koralle", "Marine", "Pfirsich", "Flieder", "Limette", "Bordeaux", "Gold", "Eisblau",
+	"Schweinblo", "Murloc", "Orc", "Paladin", "Cyber", "Zombie"]
 const ACC_NAMES: Array[String] = [
 	"Ohne Zubehör", "Piratenhut", "Zylinder", "Krone", "Brille", "Schleife",
 	"Partyhut", "Kochmütze", "Cowboyhut", "Sonnenbrille", "Zauberhut", "Fliege"]
@@ -23,19 +25,24 @@ const LOOK_NAMES: Array[String] = [
 	"mit Sternen", "mit Herzen", "mit Söckchen", "kuhgefleckt", "gegürtelt"]
 const PATTERN_KIND: Array[int] = [
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-	2, 3, 6, 1, 8, 5, 7, 9, 3, 2, 1, 5, 6, 4]
+	2, 3, 6, 1, 8, 5, 7, 9, 3, 2, 1, 5, 6, 4,
+	4, 3, 2, 5, 2, 1]
+## Eigene Untertitel für die Spezial-Familien (Anspielungen), sonst das Fellmuster.
+const FAMILY_SUB := {24: "Fürst der Hölle", 25: "Mrglrglrgl!", 26: "Für die Horde!",
+	27: "Für die Allianz!", 28: "Night City", 29: "untot"}
 const PATTERN_COLORS: Array[Color] = [
 	Color("ff8fb3"), Color("ffffff"), Color("d99a14"), Color("c4f5a8"), Color("a8480e"),
 	Color("ffe36a"), Color("ffffff"), Color("ffffff"), Color("2a2a2e"), Color("f0f0fa"),
 	Color("ffffff"), Color("ffffff"), Color("ff7aa8"), Color("a6e08a"), Color("4a2e1a"), Color("ffd84a"),
 	Color("ffffff"), Color("bcd0ff"), Color("ff8a2a"), Color("8f5fe0"), Color("5aa31e"), Color("ffd24a"),
 	Color("e0303a"), Color("4f8fd8"),
+	Color("2a0a0a"), Color("9be8d0"), Color("c0302a"), Color("ffd24a"), Color("28f0ff"), Color("5a7a56"),
 ]
 const BODY_C := Vector3(0, 0, 0.03)
 const BODY_R := Vector3(0.30, 0.276, 0.315)
 const ACC_COUNT := 12
-const TYPE_COUNT := 288
-const FAMILY_COUNT := 24
+const TYPE_COUNT := 360
+const FAMILY_COUNT := 30
 
 var type_id := 0
 var entry: Dictionary # Eintrag in main.loose (Streaming)
@@ -50,13 +57,21 @@ static func acc_of(t: int) -> int:
 
 
 ## Wie viele Schweine dieser Sorte ins Fach passen (9 bis 12, pro Sorte fest).
+## Summe über je 10 Sorten = 100, also 360 Sorten = genau 3600 Schweine.
+const CAPACITY_CYCLE: Array[int] = [9, 10, 11, 9, 10, 12, 9, 10, 11, 9]
+
+
+static func family_sub(ci: int) -> String:
+	return FAMILY_SUB.get(ci, LOOK_NAMES[PATTERN_KIND[ci]])
+
+
 static func capacity_of(t: int) -> int:
-	return 9 + (t * 7 + 3) % 4
+	return CAPACITY_CYCLE[t % 10]
 
 
 static func type_name(t: int) -> String:
 	var ci := color_of(t)
-	var look := "%s %s" % [COLOR_NAMES[ci], LOOK_NAMES[PATTERN_KIND[ci]]]
+	var look := "%s %s" % [COLOR_NAMES[ci], family_sub(ci)]
 	var a := acc_of(t)
 	return look if a == 0 else "%s · %s" % [look, ACC_NAMES[a]]
 
@@ -209,6 +224,7 @@ static func _body_mesh(ci: int) -> ArrayMesh:
 	b.add(sph, Vector3(0, 0.02, 0.33), col, Vector3.ZERO, Vector3(0.04, 0.04, 0.04))
 
 	_add_pattern(b, ci, col)
+	_add_extra(b, ci)
 
 	var m := b.build()
 	_body_meshes[ci] = m
@@ -303,6 +319,23 @@ static func _add_pattern(b: Builder, ci: int, col: Color) -> void:
 			_ring(b, 0.0, 0.075, pc)
 			for sx in [-1.0, 1.0]:
 				b.add(_cyl(0.068, 0.074, 0.06), Vector3(0.13 * sx, -0.215, -0.11), pc)
+
+
+## Besonderheiten der Spezial-Familien (Hörner, Flosse, Hauer, Visier).
+static func _add_extra(b: Builder, ci: int) -> void:
+	match ci:
+		24: # Schweinblo: Hörner
+			for sx in [-1.0, 1.0]:
+				b.add(_cyl(0.0, 0.05, 0.17), Vector3(0.1 * sx, 0.47, -0.27), Color("2a0a0a"), Vector3(-10, 0, -22.0 * sx))
+		25: # Murloc: Rückenflosse
+			var fin := Color("e0a040")
+			for e in [[-0.3, 0.16], [-0.2, 0.22], [-0.1, 0.17]]:
+				b.add(_cyl(0.0, 0.05, e[1]), Vector3(0, 0.43 + e[1] / 2.0, e[0]), fin, Vector3.ZERO, Vector3(0.3, 1, 1))
+		26: # Orc: Hauer
+			for sx in [-1.0, 1.0]:
+				b.add(_cyl(0.0, 0.02, 0.07), Vector3(0.075 * sx, 0.1, -0.46), Color("f3ead0"), Vector3(-8, 0, 0))
+		28: # Cyber: leuchtendes Visier
+			b.add(_box(0.36, 0.06, 0.03), Vector3(0, 0.275, -0.445), Color("28f0ff"))
 
 
 static func _acc_mesh(acc: int) -> ArrayMesh:
