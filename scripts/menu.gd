@@ -1,8 +1,11 @@
 extends Control
-## Hauptmenü: Spielen, Optionen, Beenden.
+## Hauptmenü im modernen Stil: dunkler Verlauf, links ausgerichtete Einträge, schwebende Farbflächen.
 
-var main_box: VBoxContainer
+const VERSION_TEXT := "v0.1  ·  Godot 4.7"
+
+var main_box: Control
 var options: OptionsPanel
+var content: Control
 
 
 func _ready() -> void:
@@ -10,64 +13,117 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var bg := ColorRect.new()
-	bg.color = Color("f4a6c0")
-	add_child(bg)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_decor()
+	_background()
 
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content = MarginContainer.new()
+	content.add_theme_constant_override("margin_left", 120)
+	content.add_theme_constant_override("margin_right", 120)
+	content.add_theme_constant_override("margin_top", 60)
+	content.add_theme_constant_override("margin_bottom", 40)
+	add_child(content)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	main_box = VBoxContainer.new()
-	main_box.add_theme_constant_override("separation", 18)
-	center.add_child(main_box)
-
-	var title := Label.new()
-	title.text = "QUIETSCHE-SCHWEINE\nSORTIERER"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
-	title.add_theme_color_override("font_color", Color.WHITE)
-	title.add_theme_color_override("font_outline_color", Color("7a2a4a"))
-	title.add_theme_constant_override("outline_size", 16)
-	main_box.add_child(title)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 24
-	main_box.add_child(gap)
-
-	var play := Ui.button("Spielen")
-	play.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main.tscn"))
-	var opt := Ui.button("Optionen")
-	opt.pressed.connect(_show_options.bind(true))
-	var quit := Ui.button("Beenden")
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	for b in [play, opt, quit]:
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		main_box.add_child(b)
-	play.grab_focus()
+	main_box = _build_main()
+	content.add_child(main_box)
 
 	options = OptionsPanel.new()
 	options.visible = false
+	options.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	options.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	options.closed.connect(_show_options.bind(false))
-	center.add_child(options)
+	content.add_child(options)
+
+	var ver := Label.new()
+	ver.text = VERSION_TEXT
+	ver.add_theme_font_size_override("font_size", 16)
+	ver.add_theme_color_override("font_color", Ui.TEXT_DIM)
+	add_child(ver)
+	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	ver.offset_left = 120
+	ver.offset_top = -40
+	ver.offset_bottom = -12
+
+
+func _build_main() -> Control:
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 4)
+
+	var tag := Label.new()
+	tag.text = "SORTIER-IDLE-SPIEL"
+	tag.add_theme_font_size_override("font_size", 18)
+	tag.add_theme_color_override("font_color", Ui.ACCENT)
+	v.add_child(tag)
+
+	var title := Label.new()
+	title.text = "Quietsche-\nSchweine"
+	title.add_theme_font_size_override("font_size", 92)
+	title.add_theme_constant_override("line_spacing", -14)
+	v.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "Aufheben. Sortieren. Upgraden."
+	sub.add_theme_font_size_override("font_size", 24)
+	sub.add_theme_color_override("font_color", Ui.TEXT_DIM)
+	v.add_child(sub)
+
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 40
+	v.add_child(gap)
+
+	var play := Ui.menu_item("Spielen")
+	play.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main.tscn"))
+	var opt := Ui.menu_item("Optionen")
+	opt.pressed.connect(_show_options.bind(true))
+	var quit := Ui.menu_item("Beenden")
+	quit.pressed.connect(func() -> void: get_tree().quit())
+	for b in [play, opt, quit]:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		v.add_child(b)
+	play.grab_focus.call_deferred()
+	return v
 
 
 func _show_options(on: bool) -> void:
 	options.visible = on
 	main_box.visible = not on
+	if not on:
+		main_box.get_child(main_box.get_child_count() - 2).grab_focus()
 
 
-## Dekorative bunte Kreise (Schweine-Farben) im Hintergrund.
-func _decor() -> void:
+func _background() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color("0b0d18"))
+	grad.set_color(1, Color("2a1740"))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0.1, 0.0)
+	gt.fill_to = Vector2(0.9, 1.0)
+	var bg := TextureRect.new()
+	bg.texture = gt
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# Weiche, langsam schwebende Farbflächen in den Schweine-Farben (rechte Bildhälfte)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 14:
-		var c := ColorRect.new()
-		var d := rng.randf_range(80, 220)
-		c.size = Vector2(d, d)
-		c.color = Pig.COLORS[i % Pig.COLORS.size()]
-		c.color.a = 0.25
-		c.position = Vector2(rng.randf_range(0, 1200), rng.randf_range(0, 650))
+	rng.seed = 11
+	for i in 6:
+		var d := rng.randf_range(260, 480)
+		var c := Panel.new()
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.size = Vector2(d, d)
+		var col: Color = Pig.COLORS[i % Pig.COLORS.size()]
+		col.a = 0.16
+		c.add_theme_stylebox_override("panel", Ui.box(col, int(d / 2)))
+		var start := Vector2(rng.randf_range(560, 1100), rng.randf_range(-40, 480))
+		c.position = start
 		add_child(c)
+		var tw := create_tween().set_loops()
+		tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		var off := Vector2(rng.randf_range(-70, 70), rng.randf_range(-60, 60))
+		var dur := rng.randf_range(4.0, 7.0)
+		tw.tween_property(c, "position", start + off, dur)
+		tw.tween_property(c, "position", start, dur)

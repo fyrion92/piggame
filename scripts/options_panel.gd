@@ -7,14 +7,13 @@ signal closed
 
 func _ready() -> void:
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
+	col.add_theme_constant_override("separation", 18)
 	add_child(col)
 
 	var title := Label.new()
-	title.text = "OPTIONEN"
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Ui.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text = "Optionen"
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(title)
 
 	_slider(col, "Lautstärke", 0.0, 1.0, 0.05, Settings.volume, func(v: float) -> void:
@@ -34,7 +33,7 @@ func _ready() -> void:
 	col.add_child(fs)
 
 	var back := Ui.button("Zurück", 240)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func() -> void:
 		Settings.save_settings()
 		closed.emit())

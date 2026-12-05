@@ -455,7 +455,7 @@ func _build_pause_menu() -> void:
 	pause_layer.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
+	dim.color = Color(0.03, 0.04, 0.08, 0.75)
 	root.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
@@ -467,20 +467,19 @@ func _build_pause_menu() -> void:
 	center.add_child(pause_box)
 	var title := Label.new()
 	title.text = "PAUSE"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 56)
-	title.add_theme_color_override("font_color", Ui.GOLD)
+	title.add_theme_color_override("font_color", Color.WHITE)
 	pause_box.add_child(title)
-	var resume := Ui.button("Weiter")
+	var resume := Ui.menu_item("Weiter")
 	resume.pressed.connect(_set_paused.bind(false))
-	var opt := Ui.button("Optionen")
+	var opt := Ui.menu_item("Optionen")
 	opt.pressed.connect(_pause_options.bind(true))
-	var menu := Ui.button("Hauptmenü")
+	var menu := Ui.menu_item("Hauptmenü")
 	menu.pressed.connect(func() -> void:
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://menu.tscn"))
 	for b in [resume, opt, menu]:
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		pause_box.add_child(b)
 
 	pause_options = OptionsPanel.new()
