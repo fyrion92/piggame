@@ -674,6 +674,7 @@ func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void
 	bm.size = size
 	m.mesh = bm
 	m.material_override = _flat_mat(color)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = pos
 	parent.add_child(m)
 

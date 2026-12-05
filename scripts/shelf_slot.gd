@@ -34,14 +34,14 @@ func setup(t: int) -> void:
 	var wood := Style.wood(BOARD)
 	var back := Style.wood(BACK.lerp(Pig.COLORS[Pig.color_of(t)], 0.12))
 
-	# Rückwand, Boden, Decke, Seitenwände
-	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0 + 0.025), back)
-	_part(Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, -SIZE.y / 2.0 + 0.03, 0), wood)
-	_part(Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, SIZE.y / 2.0 - 0.03, 0), wood)
-	_part(Vector3(0.06, SIZE.y, SIZE.z), Vector3(-SIZE.x / 2.0 + 0.03, 0, 0), wood)
-	_part(Vector3(0.06, SIZE.y, SIZE.z), Vector3(SIZE.x / 2.0 - 0.03, 0, 0), wood)
-	# Vordere Leiste (Kante des Fachbodens)
-	_part(Vector3(SIZE.x, 0.1, 0.05), Vector3(0, -SIZE.y / 2.0 + 0.05, SIZE.z / 2.0 - 0.025), wood)
+	# Rückwand (eigene Tönung) und ein gemeinsames, zusammengefasstes Gerüst (Boden, Decke, Seiten, Leiste)
+	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0 + 0.025), back, 60.0)
+	var fm := MeshInstance3D.new()
+	fm.mesh = _frame_mesh()
+	fm.material_override = wood
+	fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fm.visibility_range_end = 60.0
+	add_child(fm)
 
 	# Gelbes, schräges Preisschild an der Kante
 	var tag := Node3D.new()
@@ -55,19 +55,48 @@ func setup(t: int) -> void:
 	var pmat := StandardMaterial3D.new()
 	pmat.albedo_color = Color("f2c53a")
 	plate.material_override = pmat
+	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plate.visibility_range_end = 16.0
 	tag.add_child(plate)
 	label = Label3D.new()
 	label.font_size = 30
 	label.pixel_size = 0.0031
 	label.outline_size = 0
 	label.modulate = Color("2a2008")
+	label.visibility_range_end = 14.0
+	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	label.position = Vector3(0, 0, 0.016)
 	tag.add_child(label)
 	_update_label()
 
 
-func _part(size: Vector3, pos: Vector3, mat: Material) -> void:
+static var _frame: ArrayMesh
+
+
+static func _frame_mesh() -> ArrayMesh:
+	if _frame != null:
+		return _frame
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts := [
+		[Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, -SIZE.y / 2.0 + 0.03, 0)],
+		[Vector3(SIZE.x, 0.06, SIZE.z), Vector3(0, SIZE.y / 2.0 - 0.03, 0)],
+		[Vector3(0.06, SIZE.y, SIZE.z), Vector3(-SIZE.x / 2.0 + 0.03, 0, 0)],
+		[Vector3(0.06, SIZE.y, SIZE.z), Vector3(SIZE.x / 2.0 - 0.03, 0, 0)],
+		[Vector3(SIZE.x, 0.1, 0.05), Vector3(0, -SIZE.y / 2.0 + 0.05, SIZE.z / 2.0 - 0.025)],
+	]
+	for e in parts:
+		var bm := BoxMesh.new()
+		bm.size = e[0]
+		st.append_from(bm, 0, Transform3D(Basis.IDENTITY, e[1]))
+	_frame = st.commit()
+	return _frame
+
+
+func _part(size: Vector3, pos: Vector3, mat: Material, vis_end := 0.0) -> void:
 	var m := MeshInstance3D.new()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.visibility_range_end = vis_end
 	var bm := BoxMesh.new()
 	bm.size = size
 	m.mesh = bm
@@ -115,7 +144,8 @@ func _make_mm(mesh: Mesh, offset: Vector3) -> MultiMeshInstance3D:
 	mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.visibility_range_end = 30.0
+	mi.visibility_range_end = 24.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mi
 
