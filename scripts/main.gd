@@ -642,7 +642,7 @@ func _build_shelf() -> void:
 		var sy := top + 0.75
 		var sz := ShelfSlot.SIZE.z / 2.0 + 0.08
 		_part_in(unit, Vector3(4.6, 0.95, 0.12), Vector3(0, sy, sz), SHELF_WOOD)
-		_part_in(unit, Vector3(4.4, 0.75, 0.14), Vector3(0, sy, sz + 0.01), Color("f6ecd2"))
+		_part_in(unit, Vector3(4.4, 0.75, 0.1), Vector3(0, sy, sz + 0.03), Color("f6ecd2"))
 		var icon := Pig.build_visual(u * Pig.ACC_COUNT)
 		icon.scale = Vector3.ONE * 1.2
 		icon.rotation.y = PI
@@ -654,7 +654,8 @@ func _build_shelf() -> void:
 		txt.pixel_size = 0.0055
 		txt.modulate = Color("3b2412")
 		txt.outline_size = 0
-		txt.position = Vector3(0.45, sy + 0.14, sz + 0.1)
+		txt.double_sided = false
+		txt.position = Vector3(0.45, sy + 0.14, sz + 0.12)
 		unit.add_child(txt)
 		var sub := Label3D.new()
 		sub.text = String(Pig.LOOK_NAMES[Pig.PATTERN_KIND[u]])
@@ -662,7 +663,8 @@ func _build_shelf() -> void:
 		sub.pixel_size = 0.0055
 		sub.modulate = Color("7a4a2a")
 		sub.outline_size = 0
-		sub.position = Vector3(0.45, sy - 0.22, sz + 0.1)
+		sub.double_sided = false
+		sub.position = Vector3(0.45, sy - 0.22, sz + 0.12)
 		unit.add_child(sub)
 
 
