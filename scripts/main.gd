@@ -79,15 +79,20 @@ func _build_environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1.0, 0.92, 0.80)
-	env.ambient_light_energy = 0.36
+	env.ambient_light_energy = 0.5
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 0.95
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 30, 0)
-	sun.light_energy = 0.22
+	sun.light_energy = 1.25
+	sun.directional_shadow_max_distance = 90.0
 	sun.light_color = Color(1.0, 0.93, 0.8)
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -114,58 +119,178 @@ func _box(pos: Vector3, size: Vector3, color: Color, collide := true) -> StaticB
 	return b
 
 
-## Erzeugt eine Dielenboden-Textur per Code.
-func _plank_texture() -> ImageTexture:
+const WALL_T := 0.4
+const WALL_COLOR := Color("9bba74")
+const WOOD := Color("8a5428")
+const WOOD_DARK := Color("5e3819")
+
+var _flat_mats: Dictionary = {}
+
+
+func _flat_mat(c: Color) -> StandardMaterial3D:
+	var key := c.to_html()
+	if not _flat_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 0.8
+		_flat_mats[key] = m
+	return _flat_mats[key]
+
+
+## Gemusterter Kachelboden (Gold/Creme im Schachbrett, lila Fugen, dunkler Ring als „Wirbel“).
+func _tile_texture() -> ImageTexture:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	for row in 8:
-		var tint := rng.randf_range(0.82, 1.08)
-		var seam := rng.randi_range(20, 230)
-		for y in 32:
-			for x in 256:
-				var g := rng.randf_range(0.96, 1.04) * tint
-				var c := Color(0.62 * g, 0.40 * g, 0.21 * g)
-				if y == 0 or y == 31 or abs(x - seam) < 1:
-					c = c.darkened(0.35)
-				img.set_pixel(x, row * 32 + y, c)
+	rng.seed = 5
+	var gold := Color("e2a52f")
+	var cream := Color("d8d1bb")
+	var purple := Color("4c3260")
+	for ty in 4:
+		for tx in 4:
+			var is_gold := (tx + ty) % 2 == 0
+			var base := gold if is_gold else cream
+			var tint := rng.randf_range(0.92, 1.05)
+			for y in 64:
+				for x in 64:
+					var c := Color(base.r * tint, base.g * tint, base.b * tint)
+					var d := Vector2(x - 32, y - 32).length()
+					if x < 3 or y < 3 or x > 60 or y > 60:
+						c = purple
+					elif is_gold and d > 12.0 and d < 17.0:
+						c = purple.lerp(c, 0.2)
+					elif not is_gold and d < 3.5:
+						c = c.darkened(0.45)
+					img.set_pixel(tx * 64 + x, ty * 64 + y, c)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## Ein Wandstück (mit Öffnungen) als Schicht aus Boxen. Lokal: x entlang der Wand, +z = Innenseite.
+func _wbox(parent: Node3D, x0: float, x1: float, y0: float, y1: float, color: Color, z := 0.0,
+		t := WALL_T, collide := true) -> Node3D:
+	if x1 - x0 < 0.001 or y1 - y0 < 0.001:
+		return null
+	var size := Vector3(x1 - x0, y1 - y0, t)
+	var node: Node3D = StaticBody3D.new() if collide else Node3D.new()
+	node.position = Vector3((x0 + x1) / 2.0, (y0 + y1) / 2.0, z)
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	m.mesh = bm
+	m.material_override = _flat_mat(color)
+	node.add_child(m)
+	if collide:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = size
+		cs.shape = bs
+		node.add_child(cs)
+	parent.add_child(node)
+	return node
+
+
+func _wall_layer(root: Node3D, length: float, openings: Array, color: Color, z: float, t: float,
+		collide: bool, h := ROOM_H) -> void:
+	var x := -length / 2.0
+	for o in openings:
+		var l: float = o.x - o.w / 2.0
+		var r: float = o.x + o.w / 2.0
+		_wbox(root, x, l, 0.0, h, color, z, t, collide)
+		_wbox(root, l, r, 0.0, minf(o.y0, h), color, z, t, collide)
+		_wbox(root, l, r, o.y1, h, color, z, t, collide)
+		x = r
+	_wbox(root, x, length / 2.0, 0.0, h, color, z, t, collide)
+
+
+func _build_wall(pos: Vector3, rot_y: float, length: float, windows: Array, door_x := INF, facade := false) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = rot_y
+	add_child(root)
+
+	var openings: Array = []
+	for wx in windows:
+		openings.append({"x": wx, "w": 2.6, "y0": 1.5, "y1": 3.9})
+	var doors: Array = []
+	if door_x != INF:
+		var d := {"x": door_x, "w": 2.4, "y0": 0.0, "y1": 3.6}
+		openings.append(d)
+		doors.append(d)
+	openings.sort_custom(func(a, b) -> bool: return a.x < b.x)
+
+	_wall_layer(root, length, openings, WALL_COLOR, 0.0, WALL_T, true)
+	if facade: # Holzverkleidung außen
+		_wall_layer(root, length, openings, WOOD, -0.26, 0.12, false)
+	# Innen: Holzsockel und Balken oben
+	_wall_layer(root, length, doors, WOOD, 0.26, 0.12, false, 1.3)
+	if doors.is_empty():
+		_wbox(root, -length / 2.0, length / 2.0, 1.3, 1.45, WOOD_DARK, 0.28, 0.16, false)
+	_wbox(root, -length / 2.0, length / 2.0, 7.3, 7.8, WOOD, 0.28, 0.3, false)
+
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.75, 0.9, 1.0, 0.16)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	for w in windows:
+		var x0: float = w - 1.3
+		var x1: float = w + 1.3
+		# Glasscheibe (blockiert den Spieler, wirft keinen Schatten)
+		var pane := _wbox(root, x0, x1, 1.5, 3.9, Color.WHITE, 0.0, 0.04, true)
+		var pm := pane.get_child(0) as MeshInstance3D
+		pm.material_override = glass
+		pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Rahmen, Sprossenkreuz (4 eckige Scheiben), Fensterbank
+		_wbox(root, x0 - 0.1, x1 + 0.1, 3.9, 4.1, WOOD, 0.22, 0.2, false)
+		_wbox(root, x0 - 0.1, x1 + 0.1, 1.4, 1.5, WOOD, 0.22, 0.2, false)
+		_wbox(root, x0 - 0.1, x0 + 0.05, 1.5, 3.9, WOOD, 0.22, 0.2, false)
+		_wbox(root, x1 - 0.05, x1 + 0.1, 1.5, 3.9, WOOD, 0.22, 0.2, false)
+		_wbox(root, w - 0.05, w + 0.05, 1.5, 3.9, WOOD, 0.1, 0.1, false)
+		_wbox(root, x0, x1, 2.65, 2.75, WOOD, 0.1, 0.1, false)
+		_wbox(root, x0 - 0.3, x1 + 0.3, 1.38, 1.46, WOOD_DARK, 0.42, 0.5, false)
+
+	for d in doors:
+		var dx: float = d.x
+		# Rahmen
+		_wbox(root, dx - 1.35, dx - 1.2, 0.0, 3.85, WOOD_DARK, 0.22, 0.24, false)
+		_wbox(root, dx + 1.2, dx + 1.35, 0.0, 3.85, WOOD_DARK, 0.22, 0.24, false)
+		_wbox(root, dx - 1.35, dx + 1.35, 3.6, 3.85, WOOD_DARK, 0.22, 0.24, false)
+		# Türblatt: verschlossen
+		var slab := _wbox(root, dx - 1.2, dx + 1.2, 0.0, 3.6, Color("7a4720"), 0.04, 0.16, true) as StaticBody3D
+		slab.set_meta("hint", "Verschlossen")
+		slab.set_meta("use_msg", "Die Tür ist verschlossen.")
+		for i in 4:
+			_wbox(root, dx - 1.0 + i * 0.66, dx - 0.96 + i * 0.66, 0.1, 3.5, WOOD_DARK, 0.14, 0.03, false)
+		_wbox(root, dx - 1.2, dx + 1.2, 1.7, 1.78, WOOD_DARK, 0.14, 0.03, false)
+		var knob := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.09
+		sm.height = 0.18
+		knob.mesh = sm
+		knob.material_override = _flat_mat(Color("f2c200"))
+		knob.position = Vector3(dx + 0.85, 1.6, 0.2)
+		root.add_child(knob)
 
 
 func _build_room() -> void:
 	var cz := (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0
 	var depth := ROOM_Z_FRONT - ROOM_Z_BACK
-	var wood := Color("a8662f")
 	var floor_body := _box(Vector3(0, -0.2, cz), Vector3(ROOM_X * 2, 0.4, depth), Color.WHITE)
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_texture = _plank_texture()
+	floor_mat.albedo_texture = _tile_texture()
 	floor_mat.uv1_scale = Vector3(ROOM_X * 2 / 4.0, depth / 4.0, 1.0)
-	floor_mat.roughness = 0.7
+	floor_mat.roughness = 0.6
 	(floor_body.get_child(0) as MeshInstance3D).material_override = floor_mat
 
-	var wall := Color("ead7aa")
-	_box(Vector3(0, ROOM_H / 2.0, ROOM_Z_BACK), Vector3(ROOM_X * 2 + 0.4, ROOM_H, 0.4), wall)
-	_box(Vector3(0, ROOM_H / 2.0, ROOM_Z_FRONT), Vector3(ROOM_X * 2 + 0.4, ROOM_H, 0.4), wall)
-	_box(Vector3(-ROOM_X, ROOM_H / 2.0, cz), Vector3(0.4, ROOM_H, depth + 0.4), wall)
-	_box(Vector3(ROOM_X, ROOM_H / 2.0, cz), Vector3(0.4, ROOM_H, depth + 0.4), wall)
-	# Holzsockel (Vertäfelung) an allen Wänden
-	var wh := 1.3
-	_box(Vector3(0, wh / 2.0, ROOM_Z_BACK + 0.25), Vector3(ROOM_X * 2, wh, 0.12), wood, false)
-	_box(Vector3(0, wh / 2.0, ROOM_Z_FRONT - 0.25), Vector3(ROOM_X * 2, wh, 0.12), wood, false)
-	_box(Vector3(-ROOM_X + 0.25, wh / 2.0, cz), Vector3(0.12, wh, depth), wood, false)
-	_box(Vector3(ROOM_X - 0.25, wh / 2.0, cz), Vector3(0.12, wh, depth), wood, false)
+	var wl := ROOM_X * 2 + WALL_T
+	_build_wall(Vector3(0, 0, ROOM_Z_BACK), 0.0, wl, [])
+	_build_wall(Vector3(0, 0, ROOM_Z_FRONT), PI, wl, [-13.0, -8.0, 8.0, 13.0], 0.0, true)
+	_build_wall(Vector3(-ROOM_X, 0, cz), PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
+	_build_wall(Vector3(ROOM_X, 0, cz), -PI / 2.0, depth + WALL_T, [-14.0, -7.0, 0.0, 7.0, 14.0])
 
-	# Holzdecke mit Balken (wirft keinen Schatten, damit das Licht durchkommt)
-	var ceiling := _box(Vector3(0, ROOM_H + 0.15, cz), Vector3(ROOM_X * 2, 0.3, depth), Color("c8a068"), false)
-	var cmesh := ceiling.get_child(0) as MeshInstance3D
-	cmesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	(cmesh.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Holzdecke mit Balken; sie wirft Schatten, damit die Sonne nur durch die Fenster kommt
+	_box(Vector3(0, ROOM_H + 0.15, cz), Vector3(ROOM_X * 2 + 0.4, 0.3, depth + 0.4), Color("b88a50"), false)
 	for i in 7:
-		var beam := _box(Vector3(0, ROOM_H - 0.2, ROOM_Z_BACK + 3.0 + i * 6.5), Vector3(ROOM_X * 2, 0.4, 0.4), Color("8a5428"), false)
-		var bm := beam.get_child(0) as MeshInstance3D
-		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		(bm.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_box(Vector3(0, ROOM_H - 0.2, ROOM_Z_BACK + 3.0 + i * 6.5), Vector3(ROOM_X * 2, 0.4, 0.4), WOOD, false)
 
 	# Warme Hängelampen (nur leuchtende Körper)
 	var lamp := StandardMaterial3D.new()
@@ -183,6 +308,79 @@ func _build_room() -> void:
 			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			l.position = Vector3((ix - 2) * 7.0, ROOM_H - 1.0, ROOM_Z_BACK + 6.0 + iz * 7.5)
 			add_child(l)
+
+	_build_outside()
+	_build_fireflies()
+
+
+## Draußen: Wiese, Weg zur Tür und Herbstbäume (sichtbar durch die Fenster).
+func _build_outside() -> void:
+	_box(Vector3(0, -0.6, 0), Vector3(260, 0.4, 260), Color("7aa84e"), false)
+	_box(Vector3(0, -0.38, ROOM_Z_FRONT + 8.0), Vector3(3.2, 0.04, 16.0), Color("a49a88"), false)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var leaf_cols := [Color("ff8a1f"), Color("ffb02e"), Color("e8561e"), Color("ffcf3a")]
+	var trunk := _flat_mat(Color("6a4528"))
+	var count := 0
+	while count < 26:
+		var pos := Vector2(rng.randf_range(-60, 60), rng.randf_range(-55, 60))
+		# nicht im Laden und nicht auf dem Weg
+		if absf(pos.x) < ROOM_X + 5.0 and pos.y > ROOM_Z_BACK - 5.0 and pos.y < ROOM_Z_FRONT + 4.0:
+			continue
+		if absf(pos.x) < 3.5 and pos.y > ROOM_Z_FRONT:
+			continue
+		count += 1
+		var tree := Node3D.new()
+		tree.position = Vector3(pos.x, -0.4, pos.y)
+		add_child(tree)
+		var h := rng.randf_range(3.5, 5.5)
+		var tm := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.22
+		cm.bottom_radius = 0.38
+		cm.height = h
+		tm.mesh = cm
+		tm.material_override = trunk
+		tm.position.y = h / 2.0
+		tree.add_child(tm)
+		for i in 4:
+			var lm := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			var r := rng.randf_range(1.8, 2.8)
+			sm.radius = r
+			sm.height = r * 1.7
+			lm.mesh = sm
+			lm.material_override = _flat_mat(leaf_cols[rng.randi() % leaf_cols.size()])
+			lm.position = Vector3(rng.randf_range(-1.3, 1.3), h + rng.randf_range(0.0, 1.8), rng.randf_range(-1.3, 1.3))
+			tree.add_child(lm)
+
+
+## Schwebende Glühwürmchen im Laden.
+func _build_fireflies() -> void:
+	var p := CPUParticles3D.new()
+	p.position = Vector3(0, 3.5, (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0)
+	p.amount = 70
+	p.lifetime = 10.0
+	p.preprocess = 10.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(ROOM_X - 1.0, 3.0, (ROOM_Z_FRONT - ROOM_Z_BACK) / 2.0 - 1.0)
+	p.gravity = Vector3.ZERO
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = 0.1
+	p.initial_velocity_max = 0.4
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	var sm := SphereMesh.new()
+	sm.radius = 0.04
+	sm.height = 0.08
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color("ffe58a")
+	sm.material = mat
+	p.mesh = sm
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
 
 
 func _build_pen() -> void:

@@ -66,6 +66,8 @@ func _physics_process(delta: float) -> void:
 			h = "%s aufheben" % Pig.type_name(c.type_id)
 		elif c is ShelfSlot:
 			h = "Ins Fach: %s  (%d/%d)" % [Pig.type_name(c.type_id), c.count, c.capacity]
+		elif c.has_meta("hint"):
+			h = c.get_meta("hint")
 	if h != _last_hint:
 		_last_hint = h
 		hint_changed.emit(h)
@@ -102,6 +104,9 @@ func interact() -> void:
 		hand_changed.emit()
 	elif c is ShelfSlot:
 		main.deposit(c)
+	elif c.has_meta("use_msg"):
+		play(Sfx.buzz())
+		main.toast(c.get_meta("use_msg"))
 
 
 func play(stream: AudioStream) -> void:
