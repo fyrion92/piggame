@@ -425,10 +425,6 @@ func _build_props() -> void:
 	rug.position = ZONE_CENTER + Vector3(0, 0.015, 0)
 	add_child(rug)
 
-	_planter(Vector3(-11.0, 0.0, 6.0), 1)
-	_planter(Vector3(11.0, 0.0, 6.0), 2)
-	_planter(Vector3(-24.0, 0.0, 4.0), 3)
-	_planter(Vector3(24.0, 0.0, 4.0), 4)
 
 	# Kisten und Fässer in den vorderen Ecken
 	for sx in [-1.0, 1.0]:
@@ -465,65 +461,6 @@ func _build_props() -> void:
 		bs.position.y = 0.55
 		barrel.add_child(bs)
 		add_child(barrel)
-
-
-## Herbstbaum in einem Beet mit Steinring und Felsen (wie im Vorbild-Bild).
-func _planter(pos: Vector3, seed_i: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 100 + seed_i
-	var root := StaticBody3D.new()
-	root.position = pos
-	add_child(root)
-	var cs := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 1.9
-	shape.height = 0.5
-	cs.shape = shape
-	cs.position.y = 0.25
-	root.add_child(cs)
-	var grass := MeshInstance3D.new()
-	var gm := CylinderMesh.new()
-	gm.top_radius = 1.8
-	gm.bottom_radius = 1.9
-	gm.height = 0.4
-	grass.mesh = gm
-	grass.material_override = _flat_mat(Color("6fa043"))
-	grass.position.y = 0.2
-	root.add_child(grass)
-	var stone := _flat_mat(Color("8d877c"))
-	for i in 12:
-		var a := TAU * i / 12.0
-		var rock := MeshInstance3D.new()
-		var rmesh := SphereMesh.new()
-		var r := rng.randf_range(0.28, 0.42)
-		rmesh.radius = r
-		rmesh.height = r * 1.3
-		rock.mesh = rmesh
-		rock.material_override = stone
-		rock.position = Vector3(cos(a) * 1.9, 0.18, sin(a) * 1.9)
-		rock.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
-		root.add_child(rock)
-	var h := rng.randf_range(3.2, 4.4)
-	var trunk := MeshInstance3D.new()
-	var tm := CylinderMesh.new()
-	tm.top_radius = 0.16
-	tm.bottom_radius = 0.28
-	tm.height = h
-	trunk.mesh = tm
-	trunk.material_override = _flat_mat(Color("e8dcc4")) # Birkenstamm
-	trunk.position.y = 0.4 + h / 2.0
-	root.add_child(trunk)
-	var leaf_cols := [Color("ff8a1f"), Color("ffb02e"), Color("e8561e"), Color("ffcf3a")]
-	for i in 6:
-		var lm := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		var r := rng.randf_range(1.0, 1.5)
-		sm.radius = r
-		sm.height = r * 1.6
-		lm.mesh = sm
-		lm.material_override = Style.toon(leaf_cols[rng.randi() % leaf_cols.size()])
-		lm.position = Vector3(rng.randf_range(-1.2, 1.2), 0.4 + h + rng.randf_range(-0.4, 1.2), rng.randf_range(-1.2, 1.2))
-		root.add_child(lm)
 
 
 ## Draußen: Wiese, Weg zur Tür und Herbstbäume (sichtbar durch die Fenster).

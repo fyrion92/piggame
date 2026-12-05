@@ -35,7 +35,7 @@ func setup(t: int) -> void:
 	var back := Style.wood(BACK.lerp(Pig.COLORS[Pig.color_of(t)], 0.12))
 
 	# Rückwand (eigene Tönung) und ein gemeinsames, zusammengefasstes Gerüst (Boden, Decke, Seiten, Leiste)
-	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0 + 0.025), back, 60.0)
+	_part(Vector3(SIZE.x, SIZE.y, 0.05), Vector3(0, 0, -SIZE.z / 2.0), back, 60.0)
 	var fm := MeshInstance3D.new()
 	fm.mesh = _frame_mesh()
 	fm.material_override = wood
