@@ -38,6 +38,7 @@ const TYPE_COUNT := 288
 const FAMILY_COUNT := 24
 
 var type_id := 0
+var entry: Dictionary # Eintrag in main.loose (Streaming)
 
 
 static func color_of(t: int) -> int:

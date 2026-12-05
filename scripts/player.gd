@@ -108,6 +108,7 @@ func interact() -> void:
 			return
 		carried.append(c.type_id)
 		play(Sfx.squeak(Pig.color_of(c.type_id)))
+		main.pig_picked(c)
 		c.queue_free()
 		hand_changed.emit()
 	elif c is ShelfSlot:

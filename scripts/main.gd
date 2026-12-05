@@ -1,12 +1,8 @@
 extends Node3D
 ## Baut die komplette Szene per Code auf: Raum, Schweinegehege, Regal, Spieler und HUD.
 
-const MAX_PIGS := 30
-const SPAWN_INTERVAL := 1.2
 const ZONE_CENTER := Vector3(0, 0, 6) # Mitte des Schweinegeheges
-const ACTIVE_TYPES := 6 # so viele Sorten sind gleichzeitig im Gehege
-const ROTATE_INTERVAL := 45.0
-const SHELF_PITCH := 6.8 # Abstand der Regaleinheiten
+const SHELF_PITCH := 9.0 # Abstand der Regaleinheiten
 const ROOM_X := 30.0
 const ROOM_Z_BACK := -26.0
 const ROOM_Z_FRONT := 16.0
@@ -19,9 +15,9 @@ var cap_cost := 25
 var val_cost := 40
 
 var player: Player
-var spawn_timer := 0.0
-var rotate_timer := 0.0
-var active_types: Array[int] = []
+var loose: Array = [] # alle noch nicht aufgehobenen Schweine: {t, pos, rot, node}
+var stream_timer := 0.0
+var shelf_rects: Array[Rect2] = []
 var slots: Array[ShelfSlot] = []
 var sets_done := 0
 var placed := 0 # so viele Schweine stehen schon im Regal
@@ -53,25 +49,15 @@ func _ready() -> void:
 	_build_pause_menu()
 	_update_hud()
 
-	_stock_shelves()
+	_scatter_pigs()
 	_update_hud()
-	while active_types.size() < ACTIVE_TYPES:
-		_add_active_type()
-	for i in 18:
-		_spawn_pig(randf_range(1.0, 4.0))
 
 
 func _process(delta: float) -> void:
-	rotate_timer += delta
-	if rotate_timer >= ROTATE_INTERVAL:
-		rotate_timer = 0.0
-		active_types.remove_at(randi() % active_types.size())
-		_add_active_type()
-	spawn_timer += delta
-	if spawn_timer >= SPAWN_INTERVAL:
-		spawn_timer = 0.0
-		if get_tree().get_nodes_in_group("pigs").size() < MAX_PIGS:
-			_spawn_pig(5.0)
+	stream_timer += delta
+	if stream_timer >= 0.3:
+		stream_timer = 0.0
+		_stream_pigs()
 
 
 # ---------------------------------------------------------------- Welt
@@ -414,6 +400,9 @@ func _build_props() -> void:
 	_box(Vector3(0, 0.015, aisle_z), Vector3(56.0, 0.03, 3.0), Color("8c2f39"), false)
 	_box(Vector3(0, 0.02, aisle_z), Vector3(55.0, 0.03, 2.4), Color("a9414b"), false)
 	_box(Vector3(0, 0.025, aisle_z), Vector3(55.0, 0.03, 0.12), Color("e2b54a"), false)
+	_box(Vector3(0, 0.015, ROOM_Z_BACK + 17.1), Vector3(56.0, 0.03, 3.0), Color("8c2f39"), false)
+	_box(Vector3(0, 0.02, ROOM_Z_BACK + 17.1), Vector3(55.0, 0.03, 2.4), Color("a9414b"), false)
+	_box(Vector3(0, 0.025, ROOM_Z_BACK + 17.1), Vector3(55.0, 0.03, 0.12), Color("e2b54a"), false)
 	# Rundläufer vor dem Gehege
 	var rug := MeshInstance3D.new()
 	var rm := CylinderMesh.new()
@@ -546,16 +535,17 @@ func _build_pen() -> void:
 
 
 ## 24 Regaleinheiten (je eine Farb-/Muster-Familie) mit je 12 Fächern (4 x 3 = die 12 Zubehör-Varianten).
-## Reihe 1 steht an der Rückwand, Reihe 2 schaut ihr entgegen, Reihe 3 steht dahinter und schaut zum Gehege.
+## 4 Reihen zu je 6 Einheiten, paarweise einander zugewandt (Gänge), mit Querwegen dazwischen; das Gehege bleibt frei.
 func _build_shelf() -> void:
 	slots.resize(Pig.TYPE_COUNT)
-	var row_z := [ROOM_Z_BACK + 0.85, ROOM_Z_BACK + 7.0, ROOM_Z_BACK + 13.4]
+	var row_z := [ROOM_Z_BACK + 0.85, ROOM_Z_BACK + 7.0, ROOM_Z_BACK + 14.0, ROOM_Z_BACK + 20.15]
 	for u in Pig.FAMILY_COUNT:
-		var row := u / 8
-		var col := u % 8
+		var row := u / 6
+		var col := u % 6
 		var unit := Node3D.new()
-		unit.position = Vector3((col - 3.5) * SHELF_PITCH, 0, row_z[row])
-		if row == 1:
+		unit.position = Vector3((col - 2.5) * SHELF_PITCH, 0, row_z[row])
+		shelf_rects.append(Rect2(unit.position.x - 3.6, unit.position.z - 1.4, 7.2, 2.8))
+		if row % 2 == 1:
 			unit.rotation.y = PI
 		add_child(unit)
 		for lvl in 3:
@@ -616,32 +606,61 @@ func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void
 	parent.add_child(m)
 
 
-func _add_active_type() -> void:
-	# nur Sorten, deren Fach noch nicht voll ist
-	var open: Array[int] = []
+## Alle Schweine (genau so viele, wie in die Fächer passen) liegen zufällig im Laden verteilt, bei jedem Spiel anders.
+## Nur die in der Nähe des Spielers werden wirklich als Objekte erzeugt.
+func _scatter_pigs() -> void:
+	total_cap = 0
 	for t in Pig.TYPE_COUNT:
-		if not slots[t].is_full() and not active_types.has(t):
-			open.append(t)
-	if open.is_empty():
-		return
-	active_types.append(open[randi() % open.size()])
+		for i in Pig.capacity_of(t):
+			var pos := Vector3.ZERO
+			for tries in 40:
+				pos = Vector3(randf_range(-ROOM_X + 1.2, ROOM_X - 1.2), 0.3, randf_range(ROOM_Z_BACK + 1.2, ROOM_Z_FRONT - 1.2))
+				var ok := true
+				for r in shelf_rects:
+					if r.grow(0.5).has_point(Vector2(pos.x, pos.z)):
+						ok = false
+						break
+				if ok and Vector2(pos.x - ZONE_CENTER.x, pos.z - ZONE_CENTER.z).length() < 2.5:
+					ok = false
+				if ok:
+					break
+			loose.append({"t": t, "pos": pos, "rot": randf() * TAU, "node": null})
+		total_cap += Pig.capacity_of(t)
 
 
-## Regale vorbestücken: jedes Fach zu etwa 15-45 % gefüllt, der Rest ist deine Arbeit.
-func _stock_shelves() -> void:
-	for slot in slots:
-		slot.stock(int(slot.capacity * randf_range(0.15, 0.45)))
-		total_cap += slot.capacity
-		placed += slot.count
+const STREAM_IN := 11.0
+const STREAM_OUT := 14.0
+const STREAM_BATCH := 60 # höchstens so viele neue Schweine pro Durchlauf (gegen Ruckler)
 
 
-func _spawn_pig(height: float) -> void:
-	if active_types.is_empty():
-		return
-	var p := Pig.create(active_types[randi() % active_types.size()])
-	p.position = ZONE_CENTER + Vector3(randf_range(-1.5, 1.5), height, randf_range(-1.5, 1.5))
-	p.rotation.y = randf() * TAU
-	add_child(p)
+func _stream_pigs() -> void:
+	var pp := player.global_position
+	var made := 0
+	for e in loose:
+		var d := Vector2(e.pos.x - pp.x, e.pos.z - pp.z).length()
+		var n = e.node
+		if n != null and not is_instance_valid(n):
+			e.node = null
+			n = null
+		if n == null and d < STREAM_IN and made < STREAM_BATCH:
+			made += 1
+			var p := Pig.create(e.t)
+			p.freeze = true
+			p.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+			p.collision_mask = 0
+			p.position = e.pos
+			p.rotation.y = e.rot
+			p.entry = e
+			add_child(p)
+			e.node = p
+		elif n != null and d > STREAM_OUT:
+			n.queue_free()
+			e.node = null
+
+
+## Vom Spieler aufgehoben: aus der Liste nehmen.
+func pig_picked(p: Pig) -> void:
+	loose.erase(p.entry)
 
 
 # ---------------------------------------------------------------- Spiellogik
@@ -681,16 +700,6 @@ func _on_slot_completed(slot: ShelfSlot) -> void:
 	player.play(Sfx.cash())
 	toast("Fach komplett! Bonus +$%d" % bonus)
 	_update_hud()
-	# Fertige Sorte aus dem Gehege nehmen
-	active_types.erase(slot.type_id)
-	for p in get_tree().get_nodes_in_group("pigs"):
-		if (p as Pig).type_id == slot.type_id and not p.is_queued_for_deletion():
-			p.queue_free()
-	while active_types.size() < ACTIVE_TYPES:
-		var before := active_types.size()
-		_add_active_type()
-		if active_types.size() == before:
-			break
 
 
 func _pig_value() -> int:
