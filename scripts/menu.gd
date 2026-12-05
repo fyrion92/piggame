@@ -6,6 +6,7 @@ const VERSION_TEXT := "v0.1  ·  Godot 4.7"
 var main_box: Control
 var options: OptionsPanel
 var credits: CreditsPanel
+var saves: SavePanel
 var content: Control
 
 
@@ -33,6 +34,17 @@ func _ready() -> void:
 	options.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	options.closed.connect(_show_options.bind(false))
 	content.add_child(options)
+
+	saves = SavePanel.new()
+	saves.visible = false
+	saves.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	saves.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	saves.closed.connect(_show_saves.bind(false))
+	saves.chosen.connect(func(n: int, load_game: bool) -> void:
+		Settings.slot = n
+		Settings.load_game = load_game
+		get_tree().change_scene_to_file("res://main.tscn"))
+	content.add_child(saves)
 
 	credits = CreditsPanel.new()
 	credits.visible = false
@@ -80,7 +92,7 @@ func _build_main() -> Control:
 	v.add_child(gap)
 
 	var play := Ui.menu_item("Spielen")
-	play.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://main.tscn"))
+	play.pressed.connect(_show_saves.bind(true))
 	var opt := Ui.menu_item("Optionen")
 	opt.pressed.connect(_show_options.bind(true))
 	var cred := Ui.menu_item("Credits")
@@ -92,6 +104,15 @@ func _build_main() -> Control:
 		v.add_child(b)
 	play.grab_focus.call_deferred()
 	return v
+
+
+func _show_saves(on: bool) -> void:
+	if on:
+		saves.refresh()
+	saves.visible = on
+	main_box.visible = not on
+	if not on:
+		main_box.get_child(main_box.get_child_count() - 4).grab_focus()
 
 
 func _show_credits(on: bool) -> void:

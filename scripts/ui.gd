@@ -58,6 +58,15 @@ static func make_theme() -> Theme:
 	t.set_stylebox("pressed", "MenuItem", bar_box(Color(1, 1, 1, 0.16), ACCENT))
 	t.set_stylebox("focus", "MenuItem", bar_box(Color(1, 1, 1, 0.09), ACCENT))
 
+	# CheckButton: kein goldener Vollflächen-Hintergrund, nur der Schalter wird hell
+	var plain := box(Color(1, 1, 1, 0.05), 8, Color(1, 1, 1, 0.1), 1, 14, 8)
+	for st in ["normal", "pressed", "hover_pressed"]:
+		t.set_stylebox(st, "CheckButton", plain)
+	t.set_stylebox("hover", "CheckButton", box(Color(1, 1, 1, 0.1), 8, Color(1, 1, 1, 0.2), 1, 14, 8))
+	t.set_stylebox("focus", "CheckButton", box(Color(0, 0, 0, 0), 8, ACCENT, 2, 14, 8))
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(c, "CheckButton", Color.WHITE)
+
 	t.set_stylebox("panel", "PanelContainer", box(PANEL, 16, Color(1, 1, 1, 0.1), 1, 36, 30))
 
 	# Slider

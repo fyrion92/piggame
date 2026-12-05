@@ -17,6 +17,14 @@ var val_cost := 40
 var player: Player
 var loose: Array = [] # alle noch nicht aufgehobenen Schweine: {t, pos, rot, node}
 var stream_timer := 0.0
+var play_time := 0.0
+var autosave_timer := 0.0
+var fps_timer := 0.0
+var env: Environment
+var sun: DirectionalLight3D
+var lamp_lights: Array[OmniLight3D] = []
+var fps_label: Label
+var stream_in := 11.0
 var shelf_rects: Array[Rect2] = []
 var slots: Array[ShelfSlot] = []
 var sets_done := 0
@@ -49,11 +57,26 @@ func _ready() -> void:
 	_build_pause_menu()
 	_update_hud()
 
-	_scatter_pigs()
+	if Settings.load_game and SaveGame.exists(Settings.slot):
+		_load_game(SaveGame.read(Settings.slot))
+	else:
+		_scatter_pigs()
 	_update_hud()
+	Settings.changed.connect(_apply_graphics)
+	_apply_graphics()
 
 
 func _process(delta: float) -> void:
+	if not finished:
+		play_time += delta
+	autosave_timer += delta
+	if autosave_timer >= 90.0:
+		autosave_timer = 0.0
+		save_game()
+	fps_timer += delta
+	if fps_timer >= 0.5:
+		fps_timer = 0.0
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	stream_timer += delta
 	if stream_timer >= 0.3:
 		stream_timer = 0.0
@@ -63,7 +86,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- Welt
 
 func _build_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	var sky := Sky.new()
 	sky.sky_material = ProceduralSkyMaterial.new()
 	env.background_mode = Environment.BG_SKY
@@ -87,7 +110,7 @@ func _build_environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 30, 0)
 	sun.light_energy = 1.25
 	sun.directional_shadow_max_distance = 90.0
@@ -345,17 +368,17 @@ func _ceiling_slab(x0: float, x1: float, z0: float, z1: float, y: float, color: 
 	_box(Vector3((x0 + x1) / 2.0, y, (z0 + z1) / 2.0), Vector3(x1 - x0, 0.3, z1 - z0), color, false)
 
 
-## Eastereggs: Holzschilder mit bekannten Spruechen an den Seitenwänden.
+## Eastereggs: Holzschilder mit Anspielungen (ohne Namen zu nennen) an den Seitenwänden.
 func _build_quotes() -> void:
 	var quotes := [
-		["Bleib ein Weilchen und hör zu.", "— ein weiser Mann in Tristram"],
-		["Der Kuchen ist eine Lüge.", "— Portal"],
-		["Wach auf, Samurai!", "— Night City"],
-		["Lok'tar ogar!", "— Orgrimmar"],
-		["Es ist gefährlich, allein zu gehen!", "— Hyrule"],
-		["Mrglrglrgl!", "— Murloc"],
-		["Stay hungry, stay oink.", "— Silicon Valley"],
-		["Die Antwort ist 42 Schweine.", "— Per Anhalter durch die Galaxis"],
+		["Bleib ein Weilchen und hör zu.", "— ein weiser Mann"],
+		["Der Kuchen ist eine Lüge.", "— irgendein Testlabor"],
+		["Wach auf, Samurai!", "— eine Stadt aus Neon"],
+		["Zug-Zug!", "— ein Grünhäutiger"],
+		["Es ist gefährlich, allein zu gehen!", "— ein alter Mann in der Höhle"],
+		["Mrglrglrgl!", "— ein Fischling"],
+		["Münze für den Hexer!", "— jedes Dorf"],
+		["Mission abgeschlossen. Respekt!", "— irgendwo am Strand"],
 	]
 	for i in quotes.size():
 		var left: bool = i < 4
@@ -433,6 +456,7 @@ func _build_lamps() -> void:
 				o.omni_range = 13.0
 				o.position = pos + Vector3(0, -0.4, 0)
 				add_child(o)
+				lamp_lights.append(o)
 
 
 ## Einrichtung: Läufer im Gang, Bäume in Pflanzkübeln, Kisten und Fässer.
@@ -676,7 +700,6 @@ func _scatter_pigs() -> void:
 		total_cap += Pig.capacity_of(t)
 
 
-const STREAM_IN := 11.0
 const STREAM_OUT := 14.0
 const STREAM_BATCH := 60 # höchstens so viele neue Schweine pro Durchlauf (gegen Ruckler)
 
@@ -690,7 +713,7 @@ func _stream_pigs() -> void:
 		if n != null and not is_instance_valid(n):
 			e.node = null
 			n = null
-		if n == null and d < STREAM_IN and made < STREAM_BATCH:
+		if n == null and d < stream_in and made < STREAM_BATCH:
 			made += 1
 			var p := Pig.create(e.t)
 			p.freeze = true
@@ -934,6 +957,11 @@ func _build_hud() -> void:
 	level_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lvl_row.add_child(level_bar)
 
+	fps_label = _label(18)
+	fps_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	layer.add_child(fps_label)
+	_place(fps_label, 1.0, 1.0, -16, -12)
+
 	# Fadenkreuz: kleiner Punkt
 	var cross := ColorRect.new()
 	cross.color = Color(1, 1, 1, 0.9)
@@ -1061,6 +1089,74 @@ func toast(text: String) -> void:
 	toast_tween.tween_property(toast_label, "modulate:a", 0.0, 0.5)
 
 
+# ---------------------------------------------------------------- Grafik-Optionen und Speichern
+
+## Wendet Qualität, Schatten und Helligkeit aus den Optionen an.
+func _apply_graphics() -> void:
+	var q := Settings.quality
+	sun.shadow_enabled = Settings.shadows
+	env.glow_enabled = q >= 1
+	env.adjustment_brightness = Settings.brightness
+	stream_in = [8.0, 11.0, 13.0][q]
+	for i in lamp_lights.size():
+		lamp_lights[i].visible = q >= 2 or (q == 1 and i % 3 != 2) or (q == 0 and i % 3 == 0)
+	if player != null:
+		player.camera.fov = Settings.fov
+	if fps_label != null:
+		fps_label.visible = Settings.show_fps
+
+
+func save_game() -> bool:
+	if player == null:
+		return false
+	var counts: Array = []
+	for sl in slots:
+		counts.append(sl.count)
+	var flat: Array = []
+	for e in loose:
+		flat.append_array([e.t, snappedf(e.pos.x, 0.01), snappedf(e.pos.z, 0.01), snappedf(e.rot, 0.01)])
+	var d := {
+		"version": 1, "saved_at": int(Time.get_unix_time_from_system()), "play_time": play_time,
+		"money": money, "value_mult": value_mult, "cap_cost": cap_cost, "val_cost": val_cost,
+		"capacity": player.capacity, "carried": player.carried, "placed": placed, "total": total_cap,
+		"sets_done": sets_done, "finished": finished, "slot_counts": counts, "loose": flat,
+		"pos": [player.position.x, player.position.y, player.position.z, player.rotation.y, player.pitch],
+	}
+	return SaveGame.write(Settings.slot, d)
+
+
+func _load_game(d: Dictionary) -> void:
+	money = int(d.get("money", 0))
+	value_mult = float(d.get("value_mult", 1.0))
+	cap_cost = int(d.get("cap_cost", 25))
+	val_cost = int(d.get("val_cost", 40))
+	player.capacity = int(d.get("capacity", Player.START_CAPACITY))
+	player.carried = []
+	for t in d.get("carried", []):
+		player.carried.append(int(t))
+	sets_done = int(d.get("sets_done", 0))
+	finished = bool(d.get("finished", false))
+	play_time = float(d.get("play_time", 0.0))
+	var counts: Array = d.get("slot_counts", [])
+	placed = 0
+	total_cap = 0
+	for i in slots.size():
+		if i < counts.size():
+			slots[i].stock(int(counts[i]))
+		placed += slots[i].count
+		total_cap += slots[i].capacity
+	var flat: Array = d.get("loose", [])
+	for i in range(0, flat.size() - 3, 4):
+		loose.append({"t": int(flat[i]), "pos": Vector3(flat[i + 1], 0.3, flat[i + 2]), "rot": float(flat[i + 3]), "node": null})
+	var pp: Array = d.get("pos", [])
+	if pp.size() >= 5:
+		player.position = Vector3(pp[0], pp[1], pp[2])
+		player.rotation.y = pp[3]
+		player.pitch = pp[4]
+		player.camera.rotation.x = player.pitch
+	player.hand_changed.emit()
+
+
 # ---------------------------------------------------------------- Finale
 
 var end_layer: CanvasLayer
@@ -1068,6 +1164,7 @@ var end_layer: CanvasLayer
 
 func _finale() -> void:
 	finished = true
+	save_game()
 	player.play(Sfx.cash())
 	end_layer = CanvasLayer.new()
 	end_layer.layer = 11
@@ -1173,13 +1270,19 @@ func _build_pause_menu() -> void:
 	pause_box.add_child(title)
 	var resume := Ui.menu_item("Weiter")
 	resume.pressed.connect(_set_paused.bind(false))
+	var save_b := Ui.menu_item("Speichern")
+	save_b.pressed.connect(func() -> void:
+		save_b.text = "Gespeichert ✓" if save_game() else "Speichern fehlgeschlagen"
+		await get_tree().create_timer(1.5).timeout
+		save_b.text = "Speichern")
 	var opt := Ui.menu_item("Optionen")
 	opt.pressed.connect(_pause_options.bind(true))
-	var menu := Ui.menu_item("Hauptmenü")
+	var menu := Ui.menu_item("Speichern & Hauptmenü")
 	menu.pressed.connect(func() -> void:
+		save_game()
 		get_tree().paused = false
 		get_tree().change_scene_to_file("res://menu.tscn"))
-	for b in [resume, opt, menu]:
+	for b in [resume, save_b, opt, menu]:
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		pause_box.add_child(b)
 

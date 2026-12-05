@@ -84,7 +84,8 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * MOUSE_SENS * Settings.mouse_sens)
-		pitch = clampf(pitch - event.relative.y * MOUSE_SENS * Settings.mouse_sens, -1.4, 1.4)
+		var inv := -1.0 if Settings.invert_y else 1.0
+		pitch = clampf(pitch - inv * event.relative.y * MOUSE_SENS * Settings.mouse_sens, -1.4, 1.4)
 		camera.rotation.x = pitch
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -121,6 +122,7 @@ func interact() -> void:
 func play(stream: AudioStream) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
+	p.volume_db = linear_to_db(maxf(Settings.sfx_volume, 0.0001))
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
