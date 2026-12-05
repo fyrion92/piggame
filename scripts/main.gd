@@ -18,6 +18,10 @@ var player: Player
 var loose: Array = [] # alle noch nicht aufgehobenen Schweine: {t, pos, rot, node}
 var stream_timer := 0.0
 var play_time := 0.0
+var talents: Dictionary = {} # id -> Rang
+var talent_layer: CanvasLayer
+var talent_panel: TalentPanel
+var talent_hint: Label
 var autosave_timer := 0.0
 var fps_timer := 0.0
 var env: Environment
@@ -57,6 +61,7 @@ func _ready() -> void:
 
 	_build_dof()
 	_build_hud()
+	_build_talents()
 	_build_pause_menu()
 	_update_hud()
 
@@ -757,10 +762,13 @@ func deposit(slot: ShelfSlot) -> void:
 	player.carried = remaining
 	placed += placed_now
 	var gain := _pig_value() * placed_now
+	var lucky := randf() < 0.04 * talent_rank("lucky")
+	if lucky:
+		gain *= 5
 	money += gain
 	player.play(Sfx.squeak(Pig.color_of(slot.type_id)))
 	player.play(Sfx.cash())
-	toast("+$%d" % gain)
+	toast(("Glückstreffer! ×5  +$%d" if lucky else "+$%d") % gain)
 	_update_hud()
 	if placed >= total_cap and not finished:
 		_finale()
@@ -768,7 +776,7 @@ func deposit(slot: ShelfSlot) -> void:
 
 ## Satz komplett: Bonus, dann wird das Fach nach kurzer Zeit wieder geleert.
 func _on_slot_completed(slot: ShelfSlot) -> void:
-	var bonus := _pig_value() * slot.capacity * 2
+	var bonus := int(_pig_value() * slot.capacity * 2 * (1.0 + 0.5 * talent_rank("bonus")))
 	money += bonus
 	sets_done += 1
 	player.play(Sfx.cash())
@@ -777,7 +785,7 @@ func _on_slot_completed(slot: ShelfSlot) -> void:
 
 
 func _pig_value() -> int:
-	return int(round(base_value * value_mult))
+	return int(round(base_value * value_mult * (1.0 + 0.2 * talent_rank("haggle"))))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -785,7 +793,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			if end_layer != null and is_instance_valid(end_layer):
 				return
+			if talent_layer != null and talent_layer.visible:
+				_set_talents(false)
+				return
 			_set_paused(not get_tree().paused)
+		elif event.keycode == KEY_T and not get_tree().paused:
+			_set_talents(true)
 		elif event.keycode == KEY_1:
 			_buy_capacity()
 		elif event.keycode == KEY_2:
@@ -983,6 +996,11 @@ void fragment() {
 	layer.add_child(fps_label)
 	_place(fps_label, 1.0, 1.0, -16, -12)
 
+	# Unten links über der Hotbar: Hinweis auf den Talentbaum
+	talent_hint = _label(20)
+	layer.add_child(talent_hint)
+	_place(talent_hint, 0.0, 1.0, 24, -118)
+
 	# Fadenkreuz: kleiner Punkt
 	var cross := ColorRect.new()
 	cross.color = Color(1, 1, 1, 0.9)
@@ -1075,8 +1093,10 @@ func _update_hud() -> void:
 	var cheapest := mini(cap_cost, val_cost)
 	level_bar.value = clampf(float(money) / cheapest, 0.0, 1.0) * 100.0
 
-	hand_label.text = "%d / %d" % [player.carried.size(), player.capacity]
-	hand_bar.value = float(player.carried.size()) / player.capacity * 100.0
+	hand_label.text = "%d / %d" % [player.carried.size(), player.max_carry()]
+	hand_bar.value = float(player.carried.size()) / player.max_carry() * 100.0
+	talent_hint.text = "TALENTE  +%d" % talent_free() if talent_free() > 0 else "TALENTE"
+	talent_hint.add_theme_color_override("font_color", Ui.ACCENT if talent_free() > 0 else Color(1, 1, 1, 0.7))
 	for c in hand_counts.get_children():
 		c.queue_free()
 	var seen: Array[int] = []
@@ -1108,6 +1128,76 @@ func toast(text: String) -> void:
 	toast_tween = create_tween()
 	toast_tween.tween_interval(1.0)
 	toast_tween.tween_property(toast_label, "modulate:a", 0.0, 0.5)
+
+
+# ---------------------------------------------------------------- Talente
+
+func talent_rank(id: String) -> int:
+	return int(talents.get(id, 0))
+
+
+func talent_earned() -> int:
+	return Talents.START_POINTS + placed / Talents.POINTS_PER_PIGS + sets_done / Talents.POINTS_PER_SETS
+
+
+func talent_spent() -> int:
+	var sum := 0
+	for id in talents:
+		for r in int(talents[id]):
+			sum += Talents.next_cost(id, r)
+	return sum
+
+
+func talent_free() -> int:
+	return talent_earned() - talent_spent()
+
+
+func talent_unlocked(id: String) -> bool:
+	var d := Talents.def(id)
+	for k in d.req:
+		if talent_rank(k) < int(d.req[k]):
+			return false
+	return true
+
+
+func talent_buy(id: String) -> void:
+	var d := Talents.def(id)
+	var r := talent_rank(id)
+	if r >= int(d.max) or not talent_unlocked(id) or talent_free() < Talents.next_cost(id, r):
+		return
+	talents[id] = r + 1
+	player.play(Sfx.cash())
+	_apply_talents()
+	_update_hud()
+
+
+func _apply_talents() -> void:
+	player.talent_carry = 2 * talent_rank("hands") + 4 * talent_rank("pack") + 6 * talent_rank("stack")
+	player.reach = 4.5 + talent_rank("reach")
+	player.apply_reach()
+	player.grab_extra = talent_rank("grab")
+	player.speed_mult = 1.0 + 0.08 * talent_rank("speed")
+	player.jump_mult = 1.0 + 0.12 * talent_rank("jump")
+	player.can_sprint = talent_rank("sprint") > 0
+
+
+func _build_talents() -> void:
+	talent_layer = CanvasLayer.new()
+	talent_layer.layer = 9
+	talent_layer.visible = false
+	add_child(talent_layer)
+	talent_panel = TalentPanel.new()
+	talent_panel.main = self
+	talent_panel.closed.connect(_set_talents.bind(false))
+	talent_layer.add_child(talent_panel)
+
+
+func _set_talents(on: bool) -> void:
+	if on:
+		talent_panel.refresh()
+	talent_layer.visible = on
+	get_tree().paused = on
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 
 # ---------------------------------------------------------------- Grafik-Optionen und Speichern
@@ -1201,7 +1291,7 @@ func save_game() -> bool:
 		"version": 1, "saved_at": int(Time.get_unix_time_from_system()), "play_time": play_time,
 		"money": money, "value_mult": value_mult, "cap_cost": cap_cost, "val_cost": val_cost,
 		"capacity": player.capacity, "carried": player.carried, "placed": placed, "total": total_cap,
-		"sets_done": sets_done, "finished": finished, "slot_counts": counts, "loose": flat,
+		"sets_done": sets_done, "talents": talents, "finished": finished, "slot_counts": counts, "loose": flat,
 		"pos": [player.position.x, player.position.y, player.position.z, player.rotation.y, player.pitch],
 	}
 	return SaveGame.write(Settings.slot, d)
@@ -1217,6 +1307,10 @@ func _load_game(d: Dictionary) -> void:
 	for t in d.get("carried", []):
 		player.carried.append(int(t))
 	sets_done = int(d.get("sets_done", 0))
+	talents = {}
+	var td: Dictionary = d.get("talents", {})
+	for k in td:
+		talents[k] = int(td[k])
 	finished = bool(d.get("finished", false))
 	play_time = float(d.get("play_time", 0.0))
 	var counts: Array = d.get("slot_counts", [])
@@ -1236,6 +1330,7 @@ func _load_game(d: Dictionary) -> void:
 		player.rotation.y = pp[3]
 		player.pitch = pp[4]
 		player.camera.rotation.x = player.pitch
+	_apply_talents()
 	player.hand_changed.emit()
 
 

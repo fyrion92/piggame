@@ -13,6 +13,13 @@ const MOUSE_SENS := 0.003
 var main: Node # wird von main.gd gesetzt
 const START_CAPACITY := 8
 var capacity := START_CAPACITY
+# Talente (werden von main.gd gesetzt)
+var talent_carry := 0
+var reach := 4.5
+var grab_extra := 0
+var speed_mult := 1.0
+var jump_mult := 1.0
+var can_sprint := false
 var carried: Array = [] # Farb-Indizes der getragenen Schweine
 var camera: Camera3D
 var ray: RayCast3D
@@ -51,10 +58,11 @@ func _physics_process(delta: float) -> void:
 	var x := int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A))
 	var z := int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
 	var dir := (transform.basis * Vector3(x, 0, z)).normalized()
-	velocity.x = dir.x * SPEED
-	velocity.z = dir.z * SPEED
+	var spd := SPEED * speed_mult * (1.4 if can_sprint and Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	velocity.x = dir.x * spd
+	velocity.z = dir.z * spd
 	if is_on_floor():
-		velocity.y = JUMP if Input.is_key_pressed(KEY_SPACE) else 0.0
+		velocity.y = JUMP * jump_mult if Input.is_key_pressed(KEY_SPACE) else 0.0
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
@@ -103,20 +111,54 @@ func interact() -> void:
 		return
 	var c := ray.get_collider()
 	if c is Pig:
-		if carried.size() >= capacity:
+		if carried.size() >= max_carry():
 			play(Sfx.buzz())
 			main.toast("Hände voll!")
 			return
 		carried.append(c.type_id)
 		play(Sfx.squeak(Pig.color_of(c.type_id)))
+		var origin: Vector3 = c.global_position
+		var entry: Dictionary = c.entry
 		main.pig_picked(c)
 		c.queue_free()
+		_grab_nearby(origin, entry)
 		hand_changed.emit()
 	elif c is ShelfSlot:
 		main.deposit(c)
 	elif c.has_meta("use_msg"):
 		play(Sfx.buzz())
 		main.toast(c.get_meta("use_msg"))
+
+
+func max_carry() -> int:
+	return capacity + talent_carry
+
+
+func apply_reach() -> void:
+	ray.target_position = Vector3(0, 0, -reach)
+
+
+## Doppelgriff: nimmt zusätzlich die nächsten losen Schweine im Umkreis mit.
+func _grab_nearby(origin: Vector3, skip: Dictionary) -> void:
+	for k in grab_extra:
+		if carried.size() >= max_carry():
+			return
+		var best: Dictionary = {}
+		var best_d := 3.0
+		for e in main.loose:
+			if e == skip:
+				continue
+			var d := Vector2(e.pos.x - origin.x, e.pos.z - origin.z).length()
+			if d < best_d:
+				best_d = d
+				best = e
+		if best.is_empty():
+			return
+		skip = best
+		carried.append(best.t)
+		if best.node != null and is_instance_valid(best.node):
+			best.node.queue_free()
+		main.loose.erase(best)
 
 
 func play(stream: AudioStream) -> void:
