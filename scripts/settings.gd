@@ -14,7 +14,7 @@ var vsync := true
 var fov := 75.0
 var quality := 1 # 0 niedrig, 1 mittel, 2 hoch
 var shadows := true
-var msaa := 0 # 0 aus, 1 = 2x, 2 = 4x
+var msaa := 1 # 0 aus, 1 = 2x, 2 = 4x
 var brightness := 1.0
 var show_fps := false
 
@@ -74,7 +74,7 @@ func reset_defaults() -> void:
 	fov = 75.0
 	quality = 1
 	shadows = true
-	msaa = 0
+	msaa = 1
 	brightness = 1.0
 	show_fps = false
 	apply()

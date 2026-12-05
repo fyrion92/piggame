@@ -909,6 +909,24 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
+	# Zarte Vignette: dunkelt die Bildränder leicht ab und lenkt den Blick zur Mitte
+	var vig := ColorRect.new()
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Shader.new()
+	vs.code = """
+shader_type canvas_item;
+void fragment() {
+	vec2 d = UV - 0.5;
+	float v = smoothstep(0.35, 0.85, length(d * vec2(1.0, 0.85)));
+	COLOR = vec4(0.05, 0.02, 0.0, v * 0.38);
+}
+"""
+	var vm := ShaderMaterial.new()
+	vm.shader = vs
+	vig.material = vm
+	layer.add_child(vig)
+	vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	# Oben Mitte: Gesamtes Geld
 	var top := _panel(26)
 	layer.add_child(top)
