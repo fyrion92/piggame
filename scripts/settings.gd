@@ -17,9 +17,9 @@ var shadows := true
 var msaa := 1 # 0 aus, 1 = 2x, 2 = 4x
 var brightness := 1.0
 var show_fps := false
-var outlines := true # Comic-Umrisse an den Schweinen
-var dof := true # Tiefenunschärfe
-var vignette := true
+var outlines := false # Comic-Umrisse an den Schweinen
+var dof := false # Tiefenunschärfe
+var vignette := false
 
 # Wird vom Menü gesetzt: welcher Spielstand (1-3) und ob geladen werden soll
 var slot := 1
@@ -86,9 +86,9 @@ func reset_defaults() -> void:
 	msaa = 1
 	brightness = 1.0
 	show_fps = false
-	outlines = true
-	dof = true
-	vignette = true
+	outlines = false
+	dof = false
+	vignette = false
 	apply()
 
 
