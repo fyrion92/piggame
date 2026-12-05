@@ -36,6 +36,7 @@ func _ready() -> void:
 	player.hint_changed.connect(func(t: String) -> void: hint_label.text = t)
 
 	_build_hud()
+	_build_pause_menu()
 	_update_hud()
 
 	for i in 18:
@@ -159,7 +160,9 @@ func _pig_value() -> int:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_1:
+		if event.keycode == KEY_ESCAPE:
+			_set_paused(not get_tree().paused)
+		elif event.keycode == KEY_1:
 			_buy_capacity()
 		elif event.keycode == KEY_2:
 			_buy_value()
@@ -386,18 +389,6 @@ func _build_hud() -> void:
 		slot_panels.append(sp)
 		slot_costs.append(cost)
 
-	# Unten rechts: Steuerungs-Chips
-	var chips := VBoxContainer.new()
-	chips.add_theme_constant_override("separation", 6)
-	layer.add_child(chips)
-	_place(chips, 1.0, 1.0, -20, -20)
-	for t in ["E / KLICK  AUFHEBEN", "LEERTASTE  SPRINGEN", "ESC  MAUS"]:
-		var chip := _panel(10, Color(0.1, 0.12, 0.35, 0.85), Color(0.4, 0.5, 1.0, 0.6), 2)
-		var cl := _label(15)
-		cl.text = t
-		chip.add_child(cl)
-		chips.add_child(chip)
-
 
 func _fmt(n: int) -> String:
 	var s := str(n)
@@ -442,3 +433,72 @@ func toast(text: String) -> void:
 	toast_tween = create_tween()
 	toast_tween.tween_interval(1.0)
 	toast_tween.tween_property(toast_label, "modulate:a", 0.0, 0.5)
+
+
+# ---------------------------------------------------------------- Pause
+
+var pause_layer: CanvasLayer
+var pause_box: VBoxContainer
+var pause_options: OptionsPanel
+
+
+func _build_pause_menu() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS # Esc muss auch in der Pause ankommen
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	pause_layer = CanvasLayer.new()
+	pause_layer.layer = 10
+	pause_layer.visible = false
+	add_child(pause_layer)
+
+	var root := Control.new()
+	root.theme = Ui.make_theme()
+	pause_layer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	root.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	pause_box = VBoxContainer.new()
+	pause_box.add_theme_constant_override("separation", 16)
+	center.add_child(pause_box)
+	var title := Label.new()
+	title.text = "PAUSE"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 56)
+	title.add_theme_color_override("font_color", Ui.GOLD)
+	pause_box.add_child(title)
+	var resume := Ui.button("Weiter")
+	resume.pressed.connect(_set_paused.bind(false))
+	var opt := Ui.button("Optionen")
+	opt.pressed.connect(_pause_options.bind(true))
+	var menu := Ui.button("Hauptmenü")
+	menu.pressed.connect(func() -> void:
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://menu.tscn"))
+	for b in [resume, opt, menu]:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		pause_box.add_child(b)
+
+	pause_options = OptionsPanel.new()
+	pause_options.visible = false
+	pause_options.closed.connect(_pause_options.bind(false))
+	center.add_child(pause_options)
+
+
+func _pause_options(on: bool) -> void:
+	pause_options.visible = on
+	pause_box.visible = not on
+
+
+func _set_paused(on: bool) -> void:
+	get_tree().paused = on
+	pause_layer.visible = on
+	_pause_options(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+	player.camera.fov = Settings.fov
+	if on:
+		pause_box.get_child(1).grab_focus()

@@ -33,6 +33,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.position.y = 1.6
 	camera.current = true
+	camera.fov = Settings.fov
 	add_child(camera)
 
 	ray = RayCast3D.new()
@@ -71,8 +72,8 @@ func _physics_process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * MOUSE_SENS)
-		pitch = clampf(pitch - event.relative.y * MOUSE_SENS, -1.4, 1.4)
+		rotate_y(-event.relative.x * MOUSE_SENS * Settings.mouse_sens)
+		pitch = clampf(pitch - event.relative.y * MOUSE_SENS * Settings.mouse_sens, -1.4, 1.4)
 		camera.rotation.x = pitch
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -82,8 +83,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_E:
 			interact()
-		elif event.keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func interact() -> void:
