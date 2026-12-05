@@ -23,12 +23,6 @@ const ACC_NAMES: Array[String] = [
 const ACC_COUNT := 12
 const TYPE_COUNT := 120
 
-const MODEL_PATH := "res://assets/quaternius_farm_animals/Pig.obj"
-const MODEL_SCALE := 0.085
-
-static var _model: Mesh
-static var _model_checked := false
-
 var type_id := 0
 
 
@@ -51,18 +45,36 @@ static func type_name(t: int) -> String:
 	return "%s Schwein" % c if a == 0 else "%s Schwein · %s" % [c, ACC_NAMES[a]]
 
 
-static func _mat(c: Color, _rough := 0.45) -> Material:
-	return Style.toon(c)
+
+## Sammelt Formen und fügt sie pro Farbe zu EINEM Mesh mit wenigen Flächen zusammen
+## (viel schneller als jedes Teil einzeln zu zeichnen).
+class Builder:
+	var tools: Dictionary = {}
+	var colors: Dictionary = {}
+
+	func add(mesh: Mesh, pos: Vector3, color: Color, rot := Vector3.ZERO, scl := Vector3.ONE) -> void:
+		var key := color.to_html()
+		if not tools.has(key):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[key] = st
+			colors[key] = color
+		var basis := Basis.from_euler(rot * (PI / 180.0)) * Basis.from_scale(scl)
+		(tools[key] as SurfaceTool).append_from(mesh, 0, Transform3D(basis, pos))
+
+	func build() -> ArrayMesh:
+		var am := ArrayMesh.new()
+		for key in tools:
+			(tools[key] as SurfaceTool).commit(am)
+			am.surface_set_material(am.get_surface_count() - 1, Style.toon(colors[key]))
+		return am
 
 
-static func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	m.mesh = mesh
-	m.material_override = mat
-	m.position = pos
-	m.rotation_degrees = rot
-	parent.add_child(m)
-	return m
+static var _body_meshes: Dictionary = {}
+static var _acc_meshes: Dictionary = {}
+
+# Zubehör sitzt auf dem Kopf: Koordinaten sind für den Kopf bei (0, 0.2, -0.2) verschoben
+const ACC_OFFSET := Vector3(0, 0.17, -0.065)
 
 
 static func _box(x: float, y: float, z: float) -> BoxMesh:
@@ -76,6 +88,8 @@ static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
 	c.top_radius = top
 	c.bottom_radius = bottom
 	c.height = h
+	c.radial_segments = 20
+	c.rings = 1
 	return c
 
 
@@ -83,6 +97,8 @@ static func _sph(r: float) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = r
 	s.height = r * 2.0
+	s.radial_segments = 24
+	s.rings = 12
 	return s
 
 
@@ -95,110 +111,141 @@ static func _torus(inner: float, outer: float) -> TorusMesh:
 	return t
 
 
-static func _get_model() -> Mesh:
-	if not _model_checked:
-		_model_checked = true
-		_model = Assets.mesh(MODEL_PATH)
-	return _model
+## Der Körper: pummeliges Quietsche-Schwein mit großem Kopf, Augen, Schnauze, Ohren, Ringelschwanz.
+static func _body_mesh(ci: int) -> ArrayMesh:
+	if _body_meshes.has(ci):
+		return _body_meshes[ci]
+	var col: Color = COLORS[ci]
+	var light := col.lightened(0.38)
+	var blush := col.lerp(Color("ff4f86"), 0.55)
+	var dark := Color(0.13, 0.1, 0.11)
+	var hoof := Color(0.22, 0.16, 0.15)
+	var b := Builder.new()
+	var sph := _sph(1.0)
+
+	# Körper, Bauchfleck, Kopf
+	b.add(sph, Vector3(0, 0, 0.03), col, Vector3.ZERO, Vector3(0.30, 0.276, 0.315))
+	b.add(sph, Vector3(0, -0.08, -0.2), light, Vector3.ZERO, Vector3(0.17, 0.16, 0.1))
+	b.add(sph, Vector3(0, 0.2, -0.2), col, Vector3.ZERO, Vector3(0.252, 0.228, 0.24))
+
+	# Beine mit Hufen
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			b.add(_cyl(0.065, 0.072, 0.12), Vector3(0.13 * sx, -0.225, 0.14 * sz + 0.03), col)
+			b.add(_cyl(0.06, 0.066, 0.07), Vector3(0.13 * sx, -0.275, 0.14 * sz + 0.03), hoof)
+
+	# Schnauze mit Nasenlöchern
+	b.add(_cyl(0.1, 0.105, 0.1), Vector3(0, 0.15, -0.405), light, Vector3(90, 0, 0))
+	b.add(_cyl(0.085, 0.09, 0.02), Vector3(0, 0.15, -0.458), light.lightened(0.15), Vector3(90, 0, 0))
+	for sx in [-1.0, 1.0]:
+		b.add(sph, Vector3(0.037 * sx, 0.152, -0.47), dark, Vector3.ZERO, Vector3(0.02, 0.028, 0.012))
+
+	# Augen: Weiß, Pupille, Glanzpunkt; dazu Bäckchen
+	for sx in [-1.0, 1.0]:
+		b.add(sph, Vector3(0.1 * sx, 0.27, -0.395), Color.WHITE, Vector3.ZERO, Vector3(0.058, 0.07, 0.036))
+		b.add(sph, Vector3(0.1 * sx, 0.272, -0.425), dark, Vector3.ZERO, Vector3(0.039, 0.048, 0.022))
+		b.add(sph, Vector3(0.09 * sx, 0.292, -0.443), Color.WHITE, Vector3.ZERO, Vector3(0.015, 0.015, 0.008))
+		b.add(sph, Vector3(0.17 * sx, 0.165, -0.372), blush, Vector3.ZERO, Vector3(0.052, 0.042, 0.022))
+
+	# Schlappohren mit hellem Innenohr
+	for sx in [-1.0, 1.0]:
+		b.add(_cyl(0.0, 0.115, 0.21), Vector3(0.175 * sx, 0.385, -0.2), col, Vector3(-22, 0, -72.0 * sx))
+		b.add(_cyl(0.0, 0.075, 0.15), Vector3(0.172 * sx, 0.378, -0.224), light, Vector3(-22, 0, -72.0 * sx))
+
+	# Ringelschwanz
+	b.add(_torus(0.012, 0.05), Vector3(0, 0.07, 0.365), col, Vector3(90, 0, 0))
+	b.add(sph, Vector3(0, 0.02, 0.33), col, Vector3.ZERO, Vector3(0.04, 0.04, 0.04))
+
+	var m := b.build()
+	_body_meshes[ci] = m
+	return m
 
 
-## Fremdmodell (Quaternius, CC0): Haut in der Sortenfarbe, dunkle Teile (Hufe) bleiben dunkel.
-static func _add_model(root: Node3D, model: Mesh, col: Color) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = model
-	mi.scale = Vector3.ONE * MODEL_SCALE
-	mi.rotation.y = PI # das Modell schaut nach +Z, wir wollen -Z
-	mi.position = Vector3(0, -0.28, 0.029)
-	for i in model.get_surface_count():
-		var base := model.surface_get_material(i) as BaseMaterial3D
-		var dark := base != null and base.albedo_color.get_luminance() < 0.15
-		mi.set_surface_override_material(i, _mat(Color(0.14, 0.11, 0.11) if dark else col))
-	root.add_child(mi)
+static func _acc_mesh(acc: int) -> ArrayMesh:
+	if _acc_meshes.has(acc):
+		return _acc_meshes[acc]
+	var b := Builder.new()
+	_add_accessory(b, acc)
+	var m := b.build()
+	_acc_meshes[acc] = m
+	return m
 
 
 ## Nur das Aussehen (ohne Physik). Wird auch fürs Regal benutzt. Schaut Richtung -Z.
 static func build_visual(t: int) -> Node3D:
 	var root := Node3D.new()
-	var col: Color = COLORS[color_of(t)]
-	var model := _get_model()
-	if model != null:
-		_add_model(root, model, col)
-		# Zubehör ist für den Formen-Schwein gebaut: verkleinern und an den Kopf des Modells schieben
-		var acc := Node3D.new()
-		acc.scale = Vector3.ONE * 0.65
-		acc.position = Vector3(0, -0.09, -0.17)
-		root.add_child(acc)
-		_add_accessory(acc, acc_of(t))
-		return root
-	var skin := _mat(col)
-	var snout_mat := _mat(col.lightened(0.35))
-	var dark := _mat(Color(0.08, 0.08, 0.08))
-
-	var body := _part(root, _sph(0.3), skin, Vector3.ZERO)
-	body.scale = Vector3(1.0, 0.9, 1.2)
-	_part(root, _cyl(0.1, 0.1, 0.12), snout_mat, Vector3(0, -0.02, -0.38), Vector3(90, 0, 0))
-
-	for side in [-1.0, 1.0]:
-		_part(root, _sph(0.04), dark, Vector3(0.11 * side, 0.1, -0.3))
-		_part(root, _cyl(0.0, 0.08, 0.16), skin, Vector3(0.15 * side, 0.2, -0.2), Vector3(0, 0, -20.0 * side))
-
-	_add_accessory(root, acc_of(t))
+	var body := MeshInstance3D.new()
+	body.mesh = _body_mesh(color_of(t))
+	root.add_child(body)
+	var a := acc_of(t)
+	if a > 0:
+		var am := MeshInstance3D.new()
+		am.mesh = _acc_mesh(a)
+		am.position = ACC_OFFSET
+		root.add_child(am)
 	return root
 
 
-static func _add_accessory(root: Node3D, acc: int) -> void:
-	var black := _mat(Color(0.1, 0.1, 0.12))
-	var red := _mat(Color("d9363e"))
-	var gold := _mat(Color("f2c200"), 0.3)
-	var white := _mat(Color("f4f4f4"))
+static func _add_accessory(b: Builder, acc: int) -> void:
+	var black := Color(0.1, 0.1, 0.12)
+	var red := Color("d9363e")
+	var gold := Color("f2c200")
+	var white := Color("f4f4f4")
+	var sph := _sph(1.0)
 	match acc:
-		1: # Piratenhut
-			_part(root, _box(0.46, 0.08, 0.24), black, Vector3(0, 0.27, -0.14))
-			_part(root, _box(0.3, 0.1, 0.2), black, Vector3(0, 0.34, -0.14))
-			_part(root, _sph(0.035), white, Vector3(0, 0.31, -0.27))
-			_part(root, _box(0.32, 0.025, 0.205), gold, Vector3(0, 0.30, -0.14))
+		1: # Piratenhut mit Totenkopf
+			b.add(_box(0.46, 0.08, 0.24), Vector3(0, 0.27, -0.14), black)
+			b.add(_box(0.3, 0.1, 0.2), Vector3(0, 0.34, -0.14), black)
+			b.add(_box(0.32, 0.025, 0.205), Vector3(0, 0.30, -0.14), gold)
+			b.add(sph, Vector3(0, 0.33, -0.255), white, Vector3.ZERO, Vector3(0.04, 0.04, 0.02))
+			for sx in [-1.0, 1.0]:
+				b.add(sph, Vector3(0.015 * sx, 0.335, -0.266), black, Vector3.ZERO, Vector3(0.009, 0.009, 0.006))
 		2: # Zylinder
-			_part(root, _cyl(0.2, 0.2, 0.03), black, Vector3(0, 0.26, -0.14))
-			_part(root, _cyl(0.12, 0.12, 0.22), black, Vector3(0, 0.37, -0.14))
-			_part(root, _cyl(0.125, 0.125, 0.04), red, Vector3(0, 0.30, -0.14))
-		3: # Krone
-			_part(root, _cyl(0.13, 0.11, 0.07), gold, Vector3(0, 0.28, -0.14))
+			b.add(_cyl(0.2, 0.2, 0.03), Vector3(0, 0.26, -0.14), black)
+			b.add(_cyl(0.12, 0.12, 0.22), Vector3(0, 0.37, -0.14), black)
+			b.add(_cyl(0.125, 0.125, 0.04), Vector3(0, 0.30, -0.14), red)
+		3: # Krone mit Zacken und Edelstein
+			b.add(_cyl(0.13, 0.11, 0.07), Vector3(0, 0.28, -0.14), gold)
 			for x in [-0.08, 0.0, 0.08]:
-				_part(root, _cyl(0.0, 0.035, 0.08), gold, Vector3(x, 0.35, -0.14))
+				b.add(_cyl(0.0, 0.035, 0.09), Vector3(x, 0.35, -0.14), gold)
+			b.add(sph, Vector3(0, 0.285, -0.258), red, Vector3.ZERO, Vector3(0.022, 0.022, 0.012))
 		4: # Brille
-			for side in [-1.0, 1.0]:
-				_part(root, _torus(0.03, 0.055), black, Vector3(0.11 * side, 0.1, -0.33), Vector3(90, 0, 0))
-			_part(root, _box(0.08, 0.012, 0.012), black, Vector3(0, 0.1, -0.33))
+			for sx in [-1.0, 1.0]:
+				b.add(_torus(0.03, 0.058), Vector3(0.1 * sx, 0.1, -0.34), black, Vector3(90, 0, 0))
+			b.add(_box(0.07, 0.012, 0.012), Vector3(0, 0.105, -0.34), black)
 		5: # Schleife am Ohr
-			var pink := _mat(Color("ff3f8e"))
-			_part(root, _sph(0.035), pink, Vector3(0.16, 0.27, -0.1))
-			for side in [-1.0, 1.0]:
-				_part(root, _cyl(0.0, 0.07, 0.1), pink, Vector3(0.16 + 0.06 * side, 0.27, -0.1), Vector3(0, 0, -90.0 * side))
-		6: # Partyhut
-			_part(root, _cyl(0.0, 0.1, 0.26), _mat(Color("9a4fe0")), Vector3(0, 0.39, -0.14))
-			_part(root, _sph(0.03), _mat(Color("ffd84a")), Vector3(0, 0.53, -0.14))
+			var pink := Color("ff3f8e")
+			b.add(sph, Vector3(0.17, 0.27, -0.1), pink, Vector3.ZERO, Vector3(0.04, 0.04, 0.04))
+			for sx in [-1.0, 1.0]:
+				b.add(_cyl(0.0, 0.075, 0.11), Vector3(0.17 + 0.06 * sx, 0.27, -0.1), pink, Vector3(0, 0, -90.0 * sx))
+		6: # Partyhut mit Bommel und Streifen
+			b.add(_cyl(0.0, 0.1, 0.26), Vector3(0, 0.39, -0.14), Color("9a4fe0"))
+			b.add(_cyl(0.07, 0.078, 0.02), Vector3(0, 0.33, -0.14), Color("ffd84a"))
+			b.add(sph, Vector3(0, 0.53, -0.14), Color("ffd84a"), Vector3.ZERO, Vector3(0.034, 0.034, 0.034))
 		7: # Kochmütze
-			_part(root, _cyl(0.1, 0.1, 0.18), white, Vector3(0, 0.34, -0.14))
-			var puff := _part(root, _sph(0.13), white, Vector3(0, 0.47, -0.14))
-			puff.scale = Vector3(1.0, 0.8, 1.0)
+			b.add(_cyl(0.1, 0.1, 0.18), Vector3(0, 0.34, -0.14), white)
+			b.add(sph, Vector3(0, 0.47, -0.14), white, Vector3.ZERO, Vector3(0.14, 0.11, 0.14))
+			b.add(_cyl(0.103, 0.103, 0.03), Vector3(0, 0.27, -0.14), Color("dcdcdc"))
 		8: # Cowboyhut
-			var brown := _mat(Color("8a5a2b"))
-			_part(root, _cyl(0.26, 0.26, 0.03), brown, Vector3(0, 0.26, -0.14))
-			_part(root, _cyl(0.11, 0.13, 0.13), brown, Vector3(0, 0.33, -0.14))
-			_part(root, _cyl(0.132, 0.132, 0.03), _mat(Color("3b2512")), Vector3(0, 0.30, -0.14))
+			var brown := Color("8a5a2b")
+			b.add(_cyl(0.26, 0.26, 0.03), Vector3(0, 0.26, -0.14), brown)
+			b.add(_cyl(0.11, 0.13, 0.13), Vector3(0, 0.33, -0.14), brown)
+			b.add(_cyl(0.132, 0.132, 0.03), Vector3(0, 0.30, -0.14), Color("3b2512"))
 		9: # Sonnenbrille
-			for side in [-1.0, 1.0]:
-				_part(root, _box(0.11, 0.07, 0.02), black, Vector3(0.1 * side, 0.1, -0.335))
-			_part(root, _box(0.1, 0.015, 0.015), black, Vector3(0, 0.115, -0.335))
-		10: # Zauberhut
-			var blue := _mat(Color("2c2a8f"))
-			_part(root, _cyl(0.24, 0.24, 0.02), blue, Vector3(0, 0.26, -0.14))
-			_part(root, _cyl(0.0, 0.15, 0.36), blue, Vector3(0, 0.44, -0.14))
-			_part(root, _sph(0.03), _mat(Color("ffd84a")), Vector3(0, 0.38, -0.25))
+			for sx in [-1.0, 1.0]:
+				b.add(_box(0.115, 0.075, 0.02), Vector3(0.1 * sx, 0.1, -0.34), black)
+				b.add(_box(0.02, 0.012, 0.18), Vector3(0.165 * sx, 0.115, -0.25), black)
+			b.add(_box(0.1, 0.015, 0.015), Vector3(0, 0.12, -0.34), black)
+		10: # Zauberhut mit Stern
+			var blue := Color("2c2a8f")
+			b.add(_cyl(0.24, 0.24, 0.02), Vector3(0, 0.26, -0.14), blue)
+			b.add(_cyl(0.0, 0.15, 0.36), Vector3(0, 0.44, -0.14), blue)
+			b.add(_cyl(0.152, 0.158, 0.03), Vector3(0, 0.28, -0.14), Color("ffd84a"))
+			b.add(sph, Vector3(0, 0.38, -0.245), Color("ffd84a"), Vector3.ZERO, Vector3(0.03, 0.03, 0.012))
 		11: # Fliege
-			_part(root, _sph(0.035), red, Vector3(0, -0.17, -0.3))
-			for side in [-1.0, 1.0]:
-				_part(root, _cyl(0.0, 0.07, 0.1), red, Vector3(0.06 * side, -0.17, -0.3), Vector3(0, 0, -90.0 * side))
+			b.add(sph, Vector3(0, -0.08, -0.4), red, Vector3.ZERO, Vector3(0.04, 0.04, 0.04))
+			for sx in [-1.0, 1.0]:
+				b.add(_cyl(0.0, 0.075, 0.11), Vector3(0.065 * sx, -0.08, -0.4), red, Vector3(0, 0, -90.0 * sx))
 
 
 static func create(t: int) -> Pig:

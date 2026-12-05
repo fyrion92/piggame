@@ -5,10 +5,10 @@ extends StaticBody3D
 
 signal completed(slot: ShelfSlot)
 
-const SIZE := Vector3(1.4, 0.72, 1.3)
+const SIZE := Vector3(1.5, 0.85, 1.3)
 const BOARD := Color("8e3429")
 const BACK := Color("5c1f1a")
-const PIG_SCALE := 0.8
+const PIG_SCALE := 0.6
 const COLS := 4
 
 var type_id := 0
@@ -84,7 +84,7 @@ func _pos_for(i: int) -> Vector3:
 	var col := i % COLS
 	var row := i / COLS
 	var x := (col - (COLS - 1) / 2.0) * (SIZE.x - 0.16) / COLS
-	return Vector3(x, -SIZE.y / 2.0 + 0.27 + row * 0.03, SIZE.z / 2.0 - 0.42 - row * 0.26)
+	return Vector3(x, -SIZE.y / 2.0 + 0.245 + row * 0.03, SIZE.z / 2.0 - 0.36 - row * 0.28)
 
 
 func _make_visual() -> Node3D:

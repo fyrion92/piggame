@@ -17,6 +17,10 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float band = smoothstep(0.0, 0.06, ndl) * 0.5 + smoothstep(0.45, 0.58, ndl) * 0.5;
 	DIFFUSE_LIGHT += LIGHT_COLOR * band * ATTENUATION * 0.5;
+	// Glanzpunkt wie bei Gummi-/Plastikfiguren
+	vec3 h = normalize(LIGHT + VIEW);
+	float spec = pow(max(dot(NORMAL, h), 0.0), 36.0);
+	SPECULAR_LIGHT += LIGHT_COLOR * smoothstep(0.35, 0.5, spec) * ATTENUATION * 0.3;
 }
 """
 
