@@ -3,7 +3,14 @@ extends Node3D
 
 const MAX_PIGS := 30
 const SPAWN_INTERVAL := 1.2
-const ZONE_CENTER := Vector3(7, 0, 0) # Mitte des Schweinegeheges
+const ZONE_CENTER := Vector3(0, 0, 6) # Mitte des Schweinegeheges
+const ACTIVE_TYPES := 6 # so viele Sorten sind gleichzeitig im Gehege
+const ROTATE_INTERVAL := 45.0
+const SHELF_PITCH := 5.9 # Abstand der Regaleinheiten
+const ROOM_X := 18.0
+const ROOM_Z_BACK := -26.0
+const ROOM_Z_FRONT := 16.0
+const ROOM_H := 8.0
 
 var money := 0
 var base_value := 5
@@ -13,6 +20,10 @@ var val_cost := 40
 
 var player: Player
 var spawn_timer := 0.0
+var rotate_timer := 0.0
+var active_types: Array[int] = []
+var slots: Array[ShelfSlot] = []
+var sets_done := 0
 
 var money_label: Label
 var hand_label: Label
@@ -30,7 +41,7 @@ func _ready() -> void:
 
 	player = Player.new()
 	player.main = self
-	player.position = Vector3(0, 0.1, 8)
+	player.position = Vector3(0, 0.1, 12)
 	add_child(player)
 	player.hand_changed.connect(_update_hud)
 	player.hint_changed.connect(func(t: String) -> void: hint_label.text = t)
@@ -39,11 +50,18 @@ func _ready() -> void:
 	_build_pause_menu()
 	_update_hud()
 
+	while active_types.size() < ACTIVE_TYPES:
+		_add_active_type()
 	for i in 18:
 		_spawn_pig(randf_range(1.0, 4.0))
 
 
 func _process(delta: float) -> void:
+	rotate_timer += delta
+	if rotate_timer >= ROTATE_INTERVAL:
+		rotate_timer = 0.0
+		active_types.remove_at(randi() % active_types.size())
+		_add_active_type()
 	spawn_timer += delta
 	if spawn_timer >= SPAWN_INTERVAL:
 		spawn_timer = 0.0
@@ -59,14 +77,18 @@ func _build_environment() -> void:
 	sky.sky_material = ProceduralSkyMaterial.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.8
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(1.0, 0.92, 0.80)
+	env.ambient_light_energy = 0.36
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 30, 0)
+	sun.light_energy = 0.22
+	sun.light_color = Color(1.0, 0.93, 0.8)
 	sun.shadow_enabled = true
 	add_child(sun)
 
@@ -92,13 +114,75 @@ func _box(pos: Vector3, size: Vector3, color: Color, collide := true) -> StaticB
 	return b
 
 
+## Erzeugt eine Dielenboden-Textur per Code.
+func _plank_texture() -> ImageTexture:
+	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for row in 8:
+		var tint := rng.randf_range(0.82, 1.08)
+		var seam := rng.randi_range(20, 230)
+		for y in 32:
+			for x in 256:
+				var g := rng.randf_range(0.96, 1.04) * tint
+				var c := Color(0.62 * g, 0.40 * g, 0.21 * g)
+				if y == 0 or y == 31 or abs(x - seam) < 1:
+					c = c.darkened(0.35)
+				img.set_pixel(x, row * 32 + y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 func _build_room() -> void:
-	_box(Vector3(0, -0.2, 0), Vector3(24, 0.4, 24), Color("a8a0b8"))
-	var wall := Color("c9a0a8")
-	_box(Vector3(0, 3, -12), Vector3(24.4, 6, 0.4), wall)
-	_box(Vector3(0, 3, 12), Vector3(24.4, 6, 0.4), wall)
-	_box(Vector3(-12, 3, 0), Vector3(0.4, 6, 24), wall)
-	_box(Vector3(12, 3, 0), Vector3(0.4, 6, 24), wall)
+	var cz := (ROOM_Z_BACK + ROOM_Z_FRONT) / 2.0
+	var depth := ROOM_Z_FRONT - ROOM_Z_BACK
+	var wood := Color("a8662f")
+	var floor_body := _box(Vector3(0, -0.2, cz), Vector3(ROOM_X * 2, 0.4, depth), Color.WHITE)
+	var floor_mat := StandardMaterial3D.new()
+	floor_mat.albedo_texture = _plank_texture()
+	floor_mat.uv1_scale = Vector3(ROOM_X * 2 / 4.0, depth / 4.0, 1.0)
+	floor_mat.roughness = 0.7
+	(floor_body.get_child(0) as MeshInstance3D).material_override = floor_mat
+
+	var wall := Color("ead7aa")
+	_box(Vector3(0, ROOM_H / 2.0, ROOM_Z_BACK), Vector3(ROOM_X * 2 + 0.4, ROOM_H, 0.4), wall)
+	_box(Vector3(0, ROOM_H / 2.0, ROOM_Z_FRONT), Vector3(ROOM_X * 2 + 0.4, ROOM_H, 0.4), wall)
+	_box(Vector3(-ROOM_X, ROOM_H / 2.0, cz), Vector3(0.4, ROOM_H, depth + 0.4), wall)
+	_box(Vector3(ROOM_X, ROOM_H / 2.0, cz), Vector3(0.4, ROOM_H, depth + 0.4), wall)
+	# Holzsockel (Vertäfelung) an allen Wänden
+	var wh := 1.3
+	_box(Vector3(0, wh / 2.0, ROOM_Z_BACK + 0.25), Vector3(ROOM_X * 2, wh, 0.12), wood, false)
+	_box(Vector3(0, wh / 2.0, ROOM_Z_FRONT - 0.25), Vector3(ROOM_X * 2, wh, 0.12), wood, false)
+	_box(Vector3(-ROOM_X + 0.25, wh / 2.0, cz), Vector3(0.12, wh, depth), wood, false)
+	_box(Vector3(ROOM_X - 0.25, wh / 2.0, cz), Vector3(0.12, wh, depth), wood, false)
+
+	# Holzdecke mit Balken (wirft keinen Schatten, damit das Licht durchkommt)
+	var ceiling := _box(Vector3(0, ROOM_H + 0.15, cz), Vector3(ROOM_X * 2, 0.3, depth), Color("c8a068"), false)
+	var cmesh := ceiling.get_child(0) as MeshInstance3D
+	cmesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(cmesh.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in 7:
+		var beam := _box(Vector3(0, ROOM_H - 0.2, ROOM_Z_BACK + 3.0 + i * 6.5), Vector3(ROOM_X * 2, 0.4, 0.4), Color("8a5428"), false)
+		var bm := beam.get_child(0) as MeshInstance3D
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(bm.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	# Warme Hängelampen (nur leuchtende Körper)
+	var lamp := StandardMaterial3D.new()
+	lamp.albedo_color = Color("ffe9b0")
+	lamp.emission_enabled = true
+	lamp.emission = Color("ffd78a")
+	lamp.emission_energy_multiplier = 1.6
+	for ix in 5:
+		for iz in 5:
+			var l := MeshInstance3D.new()
+			var lm := BoxMesh.new()
+			lm.size = Vector3(0.5, 0.6, 0.5)
+			l.mesh = lm
+			l.material_override = lamp
+			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			l.position = Vector3((ix - 2) * 7.0, ROOM_H - 1.0, ROOM_Z_BACK + 6.0 + iz * 7.5)
+			add_child(l)
 
 
 func _build_pen() -> void:
@@ -113,16 +197,73 @@ func _build_pen() -> void:
 	_box(ZONE_CENTER + Vector3(0, 5.6, 0), Vector3(1.4, 0.3, 1.4), Color("f2c200"), false)
 
 
+## 10 Regaleinheiten (je eine Farbe) mit je 12 Fächern (4 x 3 = die 12 Zubehör-Varianten).
+## Reihe 1 steht an der Rückwand, Reihe 2 als Insel davor und schaut zur Rückwand.
 func _build_shelf() -> void:
-	for i in 4:
-		var slot := ShelfSlot.new()
-		slot.position = Vector3((i - 1.5) * 1.35, ShelfSlot.SIZE.y / 2.0, -11.3)
-		add_child(slot)
-		slot.setup(i)
+	slots.resize(Pig.TYPE_COUNT)
+	for u in Pig.COLOR_NAMES.size():
+		var row := u / 5
+		var col := u % 5
+		var unit := Node3D.new()
+		unit.position = Vector3((col - 2) * SHELF_PITCH, 0, ROOM_Z_BACK + 0.7 if row == 0 else ROOM_Z_BACK + 7.0)
+		if row == 1:
+			unit.rotation.y = PI
+		add_child(unit)
+		for lvl in 3:
+			for c in 4:
+				var acc := lvl * 4 + c
+				var slot := ShelfSlot.new()
+				slot.position = Vector3((c - 1.5) * ShelfSlot.SIZE.x, ShelfSlot.SIZE.y / 2.0 + lvl * ShelfSlot.SIZE.y, 0)
+				unit.add_child(slot)
+				var t := u * Pig.ACC_COUNT + acc
+				slot.setup(t)
+				slot.completed.connect(_on_slot_completed)
+				slots[t] = slot
+		# Holzpfosten und Querbalken
+		var wood := Color("8a5428")
+		for sx in [-2.75, 2.75]:
+			_part_in(unit, Vector3(0.3, 3.7, 0.55), Vector3(sx, 1.85, 0.0), wood)
+			_part_in(unit, Vector3(0.42, 0.18, 0.7), Vector3(sx, 3.1, 0.0), Color("6e4020"))
+		_part_in(unit, Vector3(5.8, 0.16, 1.1), Vector3(0, 3.08, 0.0), wood)
+		# Schild: Holzrahmen, cremefarbene Fläche, Schweine-Icon und Farbname
+		_part_in(unit, Vector3(4.6, 0.95, 0.12), Vector3(0, 3.7, 0.4), wood)
+		_part_in(unit, Vector3(4.4, 0.75, 0.14), Vector3(0, 3.7, 0.41), Color("f6ecd2"))
+		var icon := Pig.build_visual(u * Pig.ACC_COUNT)
+		icon.scale = Vector3.ONE * 0.8
+		icon.rotation.y = PI
+		icon.position = Vector3(-1.5, 3.7, 0.62)
+		unit.add_child(icon)
+		var txt := Label3D.new()
+		txt.text = String(Pig.COLOR_NAMES[u])
+		txt.font_size = 110
+		txt.pixel_size = 0.0055
+		txt.modulate = Color("3b2412")
+		txt.outline_size = 0
+		txt.position = Vector3(0.45, 3.7, 0.5)
+		unit.add_child(txt)
+
+
+func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	m.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	m.material_override = mat
+	m.position = pos
+	parent.add_child(m)
+
+
+func _add_active_type() -> void:
+	var t := randi() % Pig.TYPE_COUNT
+	while active_types.has(t):
+		t = randi() % Pig.TYPE_COUNT
+	active_types.append(t)
 
 
 func _spawn_pig(height: float) -> void:
-	var p := Pig.create(randi() % Pig.COLORS.size())
+	var p := Pig.create(active_types[randi() % active_types.size()])
 	p.position = ZONE_CENTER + Vector3(randf_range(-1.5, 1.5), height, randf_range(-1.5, 1.5))
 	p.rotation.y = randf() * TAU
 	add_child(p)
@@ -134,7 +275,7 @@ func deposit(slot: ShelfSlot) -> void:
 	var placed := 0
 	var remaining: Array = []
 	for idx in player.carried:
-		if idx == slot.color_idx and slot.add_pig():
+		if idx == slot.type_id and slot.add_pig():
 			placed += 1
 		else:
 			remaining.append(idx)
@@ -143,15 +284,27 @@ func deposit(slot: ShelfSlot) -> void:
 		if slot.is_full():
 			toast("Fach voll!")
 		else:
-			toast("Kein %s-Schwein in der Hand" % Pig.COLOR_NAMES[slot.color_idx])
+			toast("Kein passendes Schwein in der Hand")
 		return
 	player.carried = remaining
 	var gain := _pig_value() * placed
 	money += gain
-	player.play(Sfx.squeak(slot.color_idx))
+	player.play(Sfx.squeak(Pig.color_of(slot.type_id)))
 	player.play(Sfx.cash())
 	toast("+$%d" % gain)
 	_update_hud()
+
+
+## Satz komplett: Bonus, dann wird das Fach nach kurzer Zeit wieder geleert.
+func _on_slot_completed(slot: ShelfSlot) -> void:
+	var bonus := _pig_value() * slot.capacity * 2
+	money += bonus
+	sets_done += 1
+	player.play(Sfx.cash())
+	toast("Fach komplett! Bonus +$%d" % bonus)
+	_update_hud()
+	await get_tree().create_timer(2.0).timeout
+	slot.clear()
 
 
 func _pig_value() -> int:
@@ -403,7 +556,7 @@ func _fmt(n: int) -> String:
 func _update_hud() -> void:
 	money_label.text = _fmt(money)
 	value_label.text = "$%d" % _pig_value()
-	var upgrades := int(round((value_mult - 1.0) / 0.5)) + (player.capacity - 5) / 2
+	var upgrades := int(round((value_mult - 1.0) / 0.5)) + (player.capacity - Player.START_CAPACITY) / 2
 	level_label.text = "LVL %d" % (1 + upgrades)
 	var cheapest := mini(cap_cost, val_cost)
 	level_bar.value = clampf(float(money) / cheapest, 0.0, 1.0) * 100.0
@@ -412,10 +565,18 @@ func _update_hud() -> void:
 	hand_bar.value = float(player.carried.size()) / player.capacity * 100.0
 	for c in hand_counts.get_children():
 		c.queue_free()
-	for i in Pig.COLORS.size():
-		var n: int = player.carried.count(i)
-		if n > 0:
-			hand_counts.add_child(_icon(str(n), Pig.COLORS[i], 26))
+	var seen: Array[int] = []
+	for t in player.carried:
+		if not seen.has(t):
+			seen.append(t)
+	seen.sort()
+	for t in seen.slice(0, 8):
+		var a := Pig.acc_of(t)
+		var letter := "·" if a == 0 else String(Pig.ACC_NAMES[a]).left(1)
+		hand_counts.add_child(_icon(letter, Pig.COLORS[Pig.color_of(t)], 26))
+		var n := _label(18)
+		n.text = "×%d" % player.carried.count(t)
+		hand_counts.add_child(n)
 
 	var costs := [cap_cost, val_cost]
 	for i in 2:

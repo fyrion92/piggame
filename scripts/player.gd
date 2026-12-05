@@ -11,7 +11,8 @@ const GRAVITY := 20.0
 const MOUSE_SENS := 0.003
 
 var main: Node # wird von main.gd gesetzt
-var capacity := 5
+const START_CAPACITY := 8
+var capacity := START_CAPACITY
 var carried: Array = [] # Farb-Indizes der getragenen Schweine
 var camera: Camera3D
 var ray: RayCast3D
@@ -62,9 +63,9 @@ func _physics_process(delta: float) -> void:
 	if ray.is_colliding():
 		var c := ray.get_collider()
 		if c is Pig:
-			h = "Schwein aufheben (Klick)"
+			h = "%s aufheben" % Pig.type_name(c.type_id)
 		elif c is ShelfSlot:
-			h = "Ins Fach legen (Klick)"
+			h = "Ins Fach: %s  (%d/%d)" % [Pig.type_name(c.type_id), c.count, c.capacity]
 	if h != _last_hint:
 		_last_hint = h
 		hint_changed.emit(h)
@@ -95,8 +96,8 @@ func interact() -> void:
 			play(Sfx.buzz())
 			main.toast("Hände voll!")
 			return
-		carried.append(c.color_idx)
-		play(Sfx.squeak(c.color_idx))
+		carried.append(c.type_id)
+		play(Sfx.squeak(Pig.color_of(c.type_id)))
 		c.queue_free()
 		hand_changed.emit()
 	elif c is ShelfSlot:
