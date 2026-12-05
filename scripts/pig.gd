@@ -23,7 +23,12 @@ const ACC_NAMES: Array[String] = [
 const ACC_COUNT := 12
 const TYPE_COUNT := 120
 
+const MODEL_PATH := "res://assets/quaternius_farm_animals/Pig.obj"
+const MODEL_SCALE := 0.085
+
 static var _mats: Dictionary = {}
+static var _model: Mesh
+static var _model_checked := false
 
 var type_id := 0
 
@@ -97,10 +102,41 @@ static func _torus(inner: float, outer: float) -> TorusMesh:
 	return t
 
 
+static func _get_model() -> Mesh:
+	if not _model_checked:
+		_model_checked = true
+		_model = Assets.mesh(MODEL_PATH)
+	return _model
+
+
+## Fremdmodell (Quaternius, CC0): Haut in der Sortenfarbe, dunkle Teile (Hufe) bleiben dunkel.
+static func _add_model(root: Node3D, model: Mesh, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = model
+	mi.scale = Vector3.ONE * MODEL_SCALE
+	mi.rotation.y = PI # das Modell schaut nach +Z, wir wollen -Z
+	mi.position = Vector3(0, -0.28, 0.029)
+	for i in model.get_surface_count():
+		var base := model.surface_get_material(i) as BaseMaterial3D
+		var dark := base != null and base.albedo_color.get_luminance() < 0.15
+		mi.set_surface_override_material(i, _mat(Color(0.14, 0.11, 0.11) if dark else col))
+	root.add_child(mi)
+
+
 ## Nur das Aussehen (ohne Physik). Wird auch fürs Regal benutzt. Schaut Richtung -Z.
 static func build_visual(t: int) -> Node3D:
 	var root := Node3D.new()
 	var col: Color = COLORS[color_of(t)]
+	var model := _get_model()
+	if model != null:
+		_add_model(root, model, col)
+		# Zubehör ist für den Formen-Schwein gebaut: verkleinern und an den Kopf des Modells schieben
+		var acc := Node3D.new()
+		acc.scale = Vector3.ONE * 0.65
+		acc.position = Vector3(0, -0.09, -0.17)
+		root.add_child(acc)
+		_add_accessory(acc, acc_of(t))
+		return root
 	var skin := _mat(col)
 	var snout_mat := _mat(col.lightened(0.35))
 	var dark := _mat(Color(0.08, 0.08, 0.08))

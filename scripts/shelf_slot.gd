@@ -84,11 +84,11 @@ func add_pig() -> bool:
 	if is_full():
 		return false
 	var v := Pig.build_visual(type_id)
-	v.scale = Vector3.ONE * 0.45
+	v.scale = Vector3.ONE * 0.42
 	v.rotation.y = PI # Schweine schauen zum Spieler
 	var col := count % 4
 	var row := floori(count / 4.0)
-	v.position = Vector3(-0.45 + col * 0.3, -SIZE.y / 2.0 + 0.16, -0.18 + row * 0.3)
+	v.position = Vector3(-0.45 + col * 0.3, -SIZE.y / 2.0 + 0.16, -0.34 + row * 0.34)
 	add_child(v)
 	visuals.append(v)
 	count += 1
