@@ -17,7 +17,6 @@ var spawn_timer := 0.0
 var money_label: Label
 var hand_label: Label
 var hint_label: Label
-var upgrade_label: Label
 var toast_label: Label
 var toast_tween: Tween
 
@@ -194,6 +193,19 @@ func _buy_value() -> void:
 
 # ---------------------------------------------------------------- HUD
 
+const HUD_BG := Color(0.10, 0.09, 0.14, 0.78)
+const HUD_GREEN := Color("7dff7d")
+const HUD_GOLD := Color("ffc933")
+
+var value_label: Label
+var level_label: Label
+var level_bar: ProgressBar
+var hand_bar: ProgressBar
+var hand_counts: HBoxContainer
+var slot_panels: Array[PanelContainer] = []
+var slot_costs: Array[Label] = []
+
+
 func _label(font_size: int) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", font_size)
@@ -203,23 +215,113 @@ func _label(font_size: int) -> Label:
 	return l
 
 
+func _style(bg: Color, radius: int, border := Color(0, 0, 0, 0), border_w := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.set_border_width_all(border_w)
+	s.border_color = border
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	s.content_margin_top = 8
+	s.content_margin_bottom = 8
+	return s
+
+
+func _panel(radius := 18, bg := HUD_BG, border := Color(1, 1, 1, 0.12), border_w := 2) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", _style(bg, radius, border, border_w))
+	return p
+
+
+func _bar(fill: Color, size: Vector2) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = size
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_theme_stylebox_override("background", _style(Color(0, 0, 0, 0.55), 6))
+	b.add_theme_stylebox_override("fill", _style(fill, 6))
+	return b
+
+
+## Runder Icon-Kreis mit Buchstaben/Symbol.
+func _icon(text: String, color: Color, d := 40) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.custom_minimum_size = Vector2(d, d)
+	var s := _style(color, d / 2, color.darkened(0.4), 3)
+	s.content_margin_left = 0
+	s.content_margin_right = 0
+	s.content_margin_top = 0
+	s.content_margin_bottom = 0
+	p.add_theme_stylebox_override("panel", s)
+	var l := _label(int(d * 0.6))
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_constant_override("outline_size", 4)
+	p.add_child(l)
+	return p
+
+
+## Setzt ein Control an einen Bildschirmrand/-ecke (ax, ay in 0..1) mit Abstand in Pixeln.
+func _place(c: Control, ax: float, ay: float, ox := 0.0, oy := 0.0) -> void:
+	c.anchor_left = ax
+	c.anchor_right = ax
+	c.anchor_top = ay
+	c.anchor_bottom = ay
+	c.grow_horizontal = Control.GROW_DIRECTION_BEGIN if ax >= 1.0 else (Control.GROW_DIRECTION_BOTH if ax > 0.0 else Control.GROW_DIRECTION_END)
+	c.grow_vertical = Control.GROW_DIRECTION_BEGIN if ay >= 1.0 else (Control.GROW_DIRECTION_BOTH if ay > 0.0 else Control.GROW_DIRECTION_END)
+	c.offset_left = ox
+	c.offset_right = ox
+	c.offset_top = oy
+	c.offset_bottom = oy
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	money_label = _label(44)
-	money_label.add_theme_color_override("font_color", Color("7dff7d"))
-	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	layer.add_child(money_label)
-	money_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	money_label.offset_top = 10
+	# Oben Mitte: Gesamtes Geld
+	var top := _panel(26)
+	layer.add_child(top)
+	_place(top, 0.5, 0.0, 0, 14)
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	top.add_child(top_row)
+	top_row.add_child(_icon("$", Color("3fcf4f")))
+	money_label = _label(40)
+	money_label.add_theme_color_override("font_color", HUD_GREEN)
+	top_row.add_child(money_label)
 
-	var cross := _label(32)
-	cross.text = "+"
-	cross.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cross.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Oben rechts: Wert pro Schwein + Level
+	var tr := _panel(18)
+	layer.add_child(tr)
+	_place(tr, 1.0, 0.0, -20, 14)
+	var tr_col := VBoxContainer.new()
+	tr_col.add_theme_constant_override("separation", 2)
+	tr.add_child(tr_col)
+	value_label = _label(40)
+	value_label.add_theme_color_override("font_color", HUD_GOLD)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tr_col.add_child(value_label)
+	var lvl_row := HBoxContainer.new()
+	lvl_row.add_theme_constant_override("separation", 12)
+	tr_col.add_child(lvl_row)
+	level_label = _label(20)
+	lvl_row.add_child(level_label)
+	level_bar = _bar(HUD_GOLD, Vector2(110, 10))
+	level_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lvl_row.add_child(level_bar)
+
+	# Fadenkreuz: kleiner Punkt
+	var cross := ColorRect.new()
+	cross.color = Color(1, 1, 1, 0.9)
+	cross.custom_minimum_size = Vector2(6, 6)
+	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(cross)
-	cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_place(cross, 0.5, 0.5)
 
 	hint_label = _label(24)
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -236,39 +338,100 @@ func _build_hud() -> void:
 	toast_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	toast_label.offset_top = -160
 
+	# Unten Mitte: Handkapazität
+	var hand := _panel(20)
+	layer.add_child(hand)
+	_place(hand, 0.5, 1.0, 0, -20)
+	var hand_col := VBoxContainer.new()
+	hand_col.add_theme_constant_override("separation", 4)
+	hand.add_child(hand_col)
+	var hand_row := HBoxContainer.new()
+	hand_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hand_row.add_theme_constant_override("separation", 10)
+	hand_col.add_child(hand_row)
+	hand_row.add_child(_icon("S", Pig.COLORS[0], 30))
 	hand_label = _label(28)
-	hand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	layer.add_child(hand_label)
-	hand_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hand_label.offset_top = -80
-	hand_label.offset_bottom = -20
+	hand_row.add_child(hand_label)
+	hand_bar = _bar(Color("ffa84d"), Vector2(220, 10))
+	hand_col.add_child(hand_bar)
+	hand_counts = HBoxContainer.new()
+	hand_counts.alignment = BoxContainer.ALIGNMENT_CENTER
+	hand_counts.add_theme_constant_override("separation", 10)
+	hand_col.add_child(hand_counts)
 
-	upgrade_label = _label(22)
-	upgrade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	layer.add_child(upgrade_label)
-	upgrade_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	upgrade_label.offset_left = -520
-	upgrade_label.offset_right = -20
-	upgrade_label.offset_top = 14
+	# Unten links: Hotbar mit Upgrade-Slots (Taste 1 / 2)
+	var bar_row := HBoxContainer.new()
+	bar_row.add_theme_constant_override("separation", 10)
+	layer.add_child(bar_row)
+	_place(bar_row, 0.0, 1.0, 20, -20)
+	var slot_defs := [["1", "HÄNDE", "+2"], ["2", "WERT", "+50%"]]
+	for d in slot_defs:
+		var sp := _panel(14, HUD_BG, HUD_GOLD, 3)
+		sp.custom_minimum_size = Vector2(92, 86)
+		var col := VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 0)
+		sp.add_child(col)
+		var key := _label(16)
+		key.text = d[0]
+		col.add_child(key)
+		var name_l := _label(18)
+		name_l.text = "%s %s" % [d[1], d[2]]
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(name_l)
+		var cost := _label(20)
+		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(cost)
+		bar_row.add_child(sp)
+		slot_panels.append(sp)
+		slot_costs.append(cost)
 
-	var help := _label(18)
-	help.text = "WASD laufen · Maus umsehen · Klick/E aufheben & ablegen\nLeertaste springen · 1/2 Upgrades · Esc Maus freigeben"
-	layer.add_child(help)
-	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	help.offset_left = 20
-	help.offset_top = -80
-	help.offset_bottom = -20
+	# Unten rechts: Steuerungs-Chips
+	var chips := VBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	layer.add_child(chips)
+	_place(chips, 1.0, 1.0, -20, -20)
+	for t in ["E / KLICK  AUFHEBEN", "LEERTASTE  SPRINGEN", "ESC  MAUS"]:
+		var chip := _panel(10, Color(0.1, 0.12, 0.35, 0.85), Color(0.4, 0.5, 1.0, 0.6), 2)
+		var cl := _label(15)
+		cl.text = t
+		chip.add_child(cl)
+		chips.add_child(chip)
+
+
+func _fmt(n: int) -> String:
+	var s := str(n)
+	var out := ""
+	for i in s.length():
+		if i > 0 and (s.length() - i) % 3 == 0:
+			out += "."
+		out += s[i]
+	return out
 
 
 func _update_hud() -> void:
-	money_label.text = "$%d" % money
-	var counts := ""
+	money_label.text = _fmt(money)
+	value_label.text = "$%d" % _pig_value()
+	var upgrades := int(round((value_mult - 1.0) / 0.5)) + (player.capacity - 5) / 2
+	level_label.text = "LVL %d" % (1 + upgrades)
+	var cheapest := mini(cap_cost, val_cost)
+	level_bar.value = clampf(float(money) / cheapest, 0.0, 1.0) * 100.0
+
+	hand_label.text = "%d / %d" % [player.carried.size(), player.capacity]
+	hand_bar.value = float(player.carried.size()) / player.capacity * 100.0
+	for c in hand_counts.get_children():
+		c.queue_free()
 	for i in Pig.COLORS.size():
 		var n: int = player.carried.count(i)
 		if n > 0:
-			counts += "  %s %d" % [Pig.COLOR_NAMES[i], n]
-	hand_label.text = "Hand: %d / %d%s" % [player.carried.size(), player.capacity, counts]
-	upgrade_label.text = "[1] Mehr Hände (+2)  –  $%d\n[2] Schwein-Wert +50%%  –  $%d\nWert pro Schwein: $%d" % [cap_cost, val_cost, _pig_value()]
+			hand_counts.add_child(_icon(str(n), Pig.COLORS[i], 26))
+
+	var costs := [cap_cost, val_cost]
+	for i in 2:
+		var ok: bool = money >= costs[i]
+		slot_costs[i].text = "$%d" % costs[i]
+		slot_costs[i].add_theme_color_override("font_color", HUD_GREEN if ok else Color("ff7070"))
+		slot_panels[i].modulate = Color.WHITE if ok else Color(1, 1, 1, 0.6)
 
 
 func toast(text: String) -> void:
