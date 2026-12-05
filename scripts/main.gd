@@ -154,7 +154,7 @@ func _flat_mat(c: Color) -> Material:
 	return _flat_mats[key]
 
 
-## Holzdielenboden (256x256 px = 4 m x 4 m).
+## Holzdielenboden (256x256 px = 2 m x 2 m, Dielen 25 cm breit).
 func _tile_texture() -> ImageTexture:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
 	# Holzdielen: 8 Bretter quer, je mit eigenem Farbton, Maserung und dunkler Fuge
@@ -295,7 +295,7 @@ func _build_room() -> void:
 	var floor_body := _box(Vector3(0, -0.2, cz), Vector3(ROOM_X * 2, 0.4, depth), Color.WHITE)
 	var floor_mat := StandardMaterial3D.new()
 	floor_mat.albedo_texture = _tile_texture()
-	floor_mat.uv1_scale = Vector3(ROOM_X * 2 / 4.0, depth / 4.0, 1.0)
+	floor_mat.uv1_scale = Vector3(ROOM_X * 2 / 2.0, depth / 2.0, 1.0)
 	floor_mat.roughness = 0.6
 	(floor_body.get_child(0) as MeshInstance3D).material_override = floor_mat
 
