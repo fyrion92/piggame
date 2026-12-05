@@ -571,9 +571,9 @@ func _build_shelf() -> void:
 		_part_in(unit, Vector3(4.6, 0.95, 0.12), Vector3(0, sy, sz), SHELF_WOOD)
 		_part_in(unit, Vector3(4.4, 0.75, 0.1), Vector3(0, sy, sz + 0.03), Color("f6ecd2"))
 		var icon := Pig.build_visual(u * Pig.ACC_COUNT)
-		icon.scale = Vector3.ONE * 1.2
+		icon.scale = Vector3.ONE * 0.9
 		icon.rotation.y = PI
-		icon.position = Vector3(-1.5, sy - 0.05, sz + 0.25)
+		icon.position = Vector3(-1.55, sy - 0.22, sz + 0.3) # ganz hinter dem Schild verborgen, wenn man von hinten schaut
 		unit.add_child(icon)
 		var txt := Label3D.new()
 		txt.text = String(Pig.COLOR_NAMES[u])
