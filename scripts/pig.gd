@@ -20,6 +20,15 @@ const COLOR_NAMES: Array[String] = [
 const ACC_NAMES: Array[String] = [
 	"Ohne Zubehör", "Piratenhut", "Zylinder", "Krone", "Brille", "Schleife",
 	"Partyhut", "Kochmütze", "Cowboyhut", "Sonnenbrille", "Zauberhut", "Fliege"]
+const LOOK_NAMES: Array[String] = [
+	"einfarbig", "gefleckt", "gestreift", "gepunktet", "getigert",
+	"mit Sternen", "mit Herzen", "mit Söckchen", "kuhgefleckt", "gegürtelt"]
+const PATTERN_COLORS: Array[Color] = [
+	Color("ff8fb3"), Color("ffffff"), Color("d99a14"), Color("c4f5a8"), Color("a8480e"),
+	Color("ffe36a"), Color("ffffff"), Color("ffffff"), Color("2a2a2e"), Color("f0f0fa"),
+]
+const BODY_C := Vector3(0, 0, 0.03)
+const BODY_R := Vector3(0.30, 0.276, 0.315)
 const ACC_COUNT := 12
 const TYPE_COUNT := 120
 
@@ -40,9 +49,10 @@ static func capacity_of(t: int) -> int:
 
 
 static func type_name(t: int) -> String:
-	var c: String = COLOR_NAMES[color_of(t)]
+	var ci := color_of(t)
+	var look := "%s %s" % [COLOR_NAMES[ci], LOOK_NAMES[ci]]
 	var a := acc_of(t)
-	return "%s Schwein" % c if a == 0 else "%s Schwein · %s" % [c, ACC_NAMES[a]]
+	return look if a == 0 else "%s · %s" % [look, ACC_NAMES[a]]
 
 
 
@@ -61,6 +71,15 @@ class Builder:
 			colors[key] = color
 		var basis := Basis.from_euler(rot * (PI / 180.0)) * Basis.from_scale(scl)
 		(tools[key] as SurfaceTool).append_from(mesh, 0, Transform3D(basis, pos))
+
+	func add_t(mesh: Mesh, xf: Transform3D, color: Color) -> void:
+		var key := color.to_html()
+		if not tools.has(key):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[key] = st
+			colors[key] = color
+		(tools[key] as SurfaceTool).append_from(mesh, 0, xf)
 
 	func build() -> ArrayMesh:
 		var am := ArrayMesh.new()
@@ -156,9 +175,101 @@ static func _body_mesh(ci: int) -> ArrayMesh:
 	b.add(_torus(0.012, 0.05), Vector3(0, 0.07, 0.365), col, Vector3(90, 0, 0))
 	b.add(sph, Vector3(0, 0.02, 0.33), col, Vector3.ZERO, Vector3(0.04, 0.04, 0.04))
 
+	_add_pattern(b, ci, col)
+
 	var m := b.build()
 	_body_meshes[ci] = m
 	return m
+
+
+
+## Punkt auf der Körperoberfläche (Ellipsoid) in Richtung d samt Normale.
+static func _surface(c: Vector3, r: Vector3, d: Vector3) -> Array:
+	var dn := d.normalized()
+	var k := sqrt(pow(dn.x / r.x, 2) + pow(dn.y / r.y, 2) + pow(dn.z / r.z, 2))
+	var p := c + dn / k
+	var n := Vector3((p.x - c.x) / (r.x * r.x), (p.y - c.y) / (r.y * r.y), (p.z - c.z) / (r.z * r.z)).normalized()
+	return [p, n]
+
+
+static func _surf_basis(n: Vector3) -> Basis:
+	var up := Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT
+	return Basis.looking_at(-n, up) # +Z zeigt entlang der Normale
+
+
+## Flacher runder Fleck auf der Haut.
+static func _patch(b: Builder, d: Vector3, w: float, color: Color, c := BODY_C, r := BODY_R, h := 0.018) -> void:
+	var sn := _surface(c, r, d)
+	var basis: Basis = _surf_basis(sn[1]) * Basis.from_scale(Vector3(w, w, h))
+	b.add_t(_sph(1.0), Transform3D(basis, sn[0] - sn[1] * 0.004), color)
+
+
+## Ring (Streifen) um den Körper, dz = Abstand von der Körpermitte entlang der Länge.
+static func _ring(b: Builder, dz: float, thick: float, color: Color) -> void:
+	var f := sqrt(maxf(1.0 - pow(dz / BODY_R.z, 2), 0.02))
+	b.add(_sph(1.0), Vector3(0, 0, BODY_C.z + dz), color, Vector3.ZERO,
+		Vector3(BODY_R.x * f + 0.007, BODY_R.y * f + 0.007, thick))
+
+
+static func _star(b: Builder, d: Vector3, w: float, color: Color) -> void:
+	var sn := _surface(BODY_C, BODY_R, d)
+	var base: Basis = _surf_basis(sn[1])
+	for i in 4:
+		var rot := Basis.from_euler(Vector3(0, 0, i * PI / 4.0))
+		var xf := Transform3D(base * rot * Basis.from_scale(Vector3(w, w * 0.2, 0.014)), sn[0])
+		b.add_t(_box(1.0, 1.0, 1.0), xf, color)
+
+
+static func _heart(b: Builder, d: Vector3, w: float, color: Color) -> void:
+	var sn := _surface(BODY_C, BODY_R, d)
+	var base: Basis = _surf_basis(sn[1])
+	for sx in [-1.0, 1.0]:
+		var xf := Transform3D(base * Basis.from_scale(Vector3(w * 0.5, w * 0.5, 0.014)),
+			sn[0] + base * Vector3(0.5 * w * sx, 0.3 * w, 0))
+		b.add_t(_sph(1.0), xf, color)
+	var dia := Transform3D(base * Basis.from_euler(Vector3(0, 0, PI / 4.0)) * Basis.from_scale(Vector3(w * 0.78, w * 0.78, 0.014)),
+		sn[0] + base * Vector3(0, -0.1 * w, 0))
+	b.add_t(_box(1.0, 1.0, 1.0), dia, color)
+
+
+## Fellmuster je Farbe: gefleckt, gestreift, gepunktet, getigert, Sterne, Herzen, Söckchen, Kuh, Gürtel.
+static func _add_pattern(b: Builder, ci: int, col: Color) -> void:
+	var pc: Color = PATTERN_COLORS[ci]
+	match ci:
+		1: # Blau gefleckt
+			for e in [[0.8, 0.6, 0.2, 0.085], [-0.7, 0.7, -0.2, 0.07], [0.95, -0.1, 0.5, 0.065],
+					[-0.95, 0.15, 0.55, 0.075], [0.0, 1.0, 0.35, 0.08], [0.45, 0.85, -0.7, 0.06], [-0.4, 0.5, -0.9, 0.055]]:
+				_patch(b, Vector3(e[0], e[1], e[2]), e[3], pc)
+		2: # Gelb gestreift
+			for dz in [-0.07, 0.03, 0.13, 0.23]:
+				_ring(b, dz, 0.022, pc)
+		3: # Grün gepunktet
+			for e in [[0.9, 0.3, 0.1], [-0.9, 0.3, 0.1], [0.7, 0.8, -0.4], [-0.7, 0.8, -0.4], [0.0, 1.0, 0.5],
+					[0.95, -0.2, 0.6], [-0.95, -0.2, 0.6], [0.5, 0.7, 0.8], [-0.5, 0.7, 0.8], [0.0, 0.5, -1.0]]:
+				_patch(b, Vector3(e[0], e[1], e[2]), 0.038, pc)
+		4: # Orange getigert
+			for dz in [-0.1, 0.0, 0.1, 0.2]:
+				_ring(b, dz, 0.012, pc)
+		5: # Lila mit Sternen
+			for e in [[0.9, 0.3, 0.2, 0.09], [-0.9, 0.3, 0.1, 0.085], [0.3, 1.0, -0.1, 0.09], [-0.3, 0.9, 0.5, 0.075], [0.8, -0.1, 0.8, 0.075]]:
+				_star(b, Vector3(e[0], e[1], e[2]), e[3], pc)
+		6: # Rot mit Herzen
+			for e in [[0.95, 0.3, 0.2, 0.075], [-0.95, 0.3, 0.1, 0.07], [0.2, 1.0, 0.2, 0.07], [-0.5, 0.6, 0.9, 0.055]]:
+				_heart(b, Vector3(e[0], e[1], e[2]), e[3], pc)
+		7: # Türkis mit Söckchen und Blesse
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					b.add(_cyl(0.074, 0.078, 0.075), Vector3(0.13 * sx, -0.245, 0.14 * sz + 0.03), pc)
+			b.add(_sph(1.0), Vector3(0, 0.335, -0.37), pc, Vector3(-22, 0, 0), Vector3(0.032, 0.06, 0.014))
+		8: # Weiß: Kuh-Flecken
+			for e in [[0.9, 0.5, 0.3, 0.11], [-0.8, 0.6, -0.3, 0.1], [0.3, 1.0, -0.6, 0.085], [-0.95, -0.1, 0.6, 0.085],
+					[0.6, 0.1, 1.0, 0.075]]:
+				_patch(b, Vector3(e[0], e[1], e[2]), e[3], pc)
+			_patch(b, Vector3(-0.9, 0.35, -0.2), 0.075, pc, Vector3(0, 0.2, -0.2), Vector3(0.252, 0.228, 0.24))
+		9: # Grau: heller Gürtel (wie Hampshire)
+			_ring(b, 0.0, 0.075, pc)
+			for sx in [-1.0, 1.0]:
+				b.add(_cyl(0.068, 0.074, 0.06), Vector3(0.13 * sx, -0.215, -0.11), pc)
 
 
 static func _acc_mesh(acc: int) -> ArrayMesh:
@@ -251,7 +362,9 @@ static func _add_accessory(b: Builder, acc: int) -> void:
 static func create(t: int) -> Pig:
 	var p := Pig.new()
 	p.type_id = t
-	p.add_child(build_visual(t))
+	var vis := build_visual(t)
+	vis.scale = Vector3.ONE * randf_range(0.92, 1.08) # kleine Größenunterschiede
+	p.add_child(vis)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()
 	sh.radius = 0.3

@@ -642,12 +642,20 @@ func _build_shelf() -> void:
 		unit.add_child(icon)
 		var txt := Label3D.new()
 		txt.text = String(Pig.COLOR_NAMES[u])
-		txt.font_size = 110
+		txt.font_size = 86
 		txt.pixel_size = 0.0055
 		txt.modulate = Color("3b2412")
 		txt.outline_size = 0
-		txt.position = Vector3(0.45, sy, sz + 0.1)
+		txt.position = Vector3(0.45, sy + 0.14, sz + 0.1)
 		unit.add_child(txt)
+		var sub := Label3D.new()
+		sub.text = String(Pig.LOOK_NAMES[u])
+		sub.font_size = 44
+		sub.pixel_size = 0.0055
+		sub.modulate = Color("7a4a2a")
+		sub.outline_size = 0
+		sub.position = Vector3(0.45, sy - 0.22, sz + 0.1)
+		unit.add_child(sub)
 
 
 func _part_in(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
